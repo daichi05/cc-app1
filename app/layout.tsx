@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Noto_Sans_JP } from "next/font/google";
 import "./globals.css";
 
@@ -9,8 +9,21 @@ const notoSansJP = Noto_Sans_JP({
 });
 
 export const metadata: Metadata = {
-  title: "シンプル Todo",
-  description: "追加・完了・削除だけのシンプルな Todo アプリ",
+  title: "マイスケジュール",
+  description: "週・日・月でスケジュールを管理する、iPhoneでも使えるスケジュールアプリ",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "マイスケジュール",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  viewportFit: "cover",
+  themeColor: "#6C5CE7",
 };
 
 export default function RootLayout({
