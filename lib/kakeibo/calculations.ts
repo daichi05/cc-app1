@@ -1,0 +1,67 @@
+import type { Balance, Expense, Income } from "./types";
+
+export type DailyEntry =
+  | { kind: "expense"; data: Expense }
+  | { kind: "income"; data: Income };
+
+export function totalBalance(balance: Balance): number {
+  return balance.cash + balance.paypay + balance.suica + balance.bank;
+}
+
+export function monthKeyOf(dateKey: string): string {
+  return dateKey.slice(0, 7);
+}
+
+export function sumAmount(items: { amount: number }[]): number {
+  return items.reduce((sum, item) => sum + item.amount, 0);
+}
+
+export function expensesInMonth(expenses: Expense[], monthKey: string): Expense[] {
+  return expenses.filter((e) => monthKeyOf(e.date) === monthKey);
+}
+
+export function incomesInMonth(incomes: Income[], monthKey: string): Income[] {
+  return incomes.filter((i) => monthKeyOf(i.date) === monthKey);
+}
+
+export function expensesUpToDate(expenses: Expense[], dateKey: string): Expense[] {
+  const monthKey = monthKeyOf(dateKey);
+  return expenses.filter((e) => monthKeyOf(e.date) === monthKey && e.date <= dateKey);
+}
+
+export function categoryTotalsFor(expenses: Expense[]): Record<string, number> {
+  const totals: Record<string, number> = {};
+  for (const e of expenses) {
+    totals[e.category] = (totals[e.category] ?? 0) + e.amount;
+  }
+  return totals;
+}
+
+export function groupByDateDesc(
+  expenses: Expense[],
+  incomes: Income[]
+): Record<string, DailyEntry[]> {
+  const map: Record<string, DailyEntry[]> = {};
+  for (const e of expenses) {
+    (map[e.date] ??= []).push({ kind: "expense", data: e });
+  }
+  for (const i of incomes) {
+    (map[i.date] ??= []).push({ kind: "income", data: i });
+  }
+  return map;
+}
+
+export function monthlySummaries(expenses: Expense[], incomes: Income[]) {
+  const months = new Set<string>([
+    ...expenses.map((e) => monthKeyOf(e.date)),
+    ...incomes.map((i) => monthKeyOf(i.date)),
+  ]);
+  return Array.from(months)
+    .sort((a, b) => (a < b ? 1 : -1))
+    .map((monthKey) => ({
+      monthKey,
+      incomeTotal: sumAmount(incomesInMonth(incomes, monthKey)),
+      expenseTotal: sumAmount(expensesInMonth(expenses, monthKey)),
+      categoryTotals: categoryTotalsFor(expensesInMonth(expenses, monthKey)),
+    }));
+}

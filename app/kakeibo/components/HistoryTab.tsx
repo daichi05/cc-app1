@@ -1,0 +1,140 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import type { Expense, Income } from "@/lib/kakeibo/types";
+import { groupByDateDesc, monthlySummaries, type DailyEntry } from "@/lib/kakeibo/calculations";
+import { formatMonthDayWeekdayJP, formatYearMonthLabelJP } from "@/lib/kakeibo/dateUtils";
+import { PAYMENT_METHOD_LABELS } from "@/lib/kakeibo/constants";
+import DetailModal from "./DetailModal";
+
+type Props = {
+  expenses: Expense[];
+  incomes: Income[];
+};
+
+type Mode = "day" | "month";
+
+function formatYen(amount: number): string {
+  return `${amount.toLocaleString("ja-JP")}円`;
+}
+
+export default function HistoryTab({ expenses, incomes }: Props) {
+  const [mode, setMode] = useState<Mode>("day");
+  const [selected, setSelected] = useState<DailyEntry | null>(null);
+  const [expandedMonth, setExpandedMonth] = useState<string | null>(null);
+
+  const dailyGroups = useMemo(() => {
+    const grouped = groupByDateDesc(expenses, incomes);
+    return Object.entries(grouped).sort(([a], [b]) => (a < b ? 1 : -1));
+  }, [expenses, incomes]);
+
+  const monthly = useMemo(() => monthlySummaries(expenses, incomes), [expenses, incomes]);
+
+  return (
+    <div className="space-y-4 pb-16">
+      {mode === "day" ? (
+        <div className="space-y-4">
+          {dailyGroups.length === 0 && (
+            <p className="py-10 text-center text-sm text-slate-400">まだ記録がありません</p>
+          )}
+          {dailyGroups.map(([dateKey, entries]) => (
+            <div key={dateKey}>
+              <p className="mb-1.5 text-xs font-semibold text-slate-400">{formatMonthDayWeekdayJP(dateKey)}</p>
+              <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                {entries.map((entry) => (
+                  <button
+                    key={entry.data.id}
+                    onClick={() => setSelected(entry)}
+                    className="flex w-full items-center justify-between px-4 py-3 text-left transition hover:bg-slate-50"
+                  >
+                    <span className="flex items-center gap-2">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                          entry.kind === "expense" ? "bg-rose-50 text-rose-500" : "bg-emerald-50 text-emerald-600"
+                        }`}
+                      >
+                        {entry.kind === "expense" ? "支出" : "収入"}
+                      </span>
+                      <span className="text-sm text-slate-600">
+                        {entry.kind === "expense"
+                          ? entry.data.category
+                          : PAYMENT_METHOD_LABELS[entry.data.paymentMethod]}
+                      </span>
+                    </span>
+                    <span
+                      className={`text-sm font-bold ${
+                        entry.kind === "expense" ? "text-slate-800" : "text-emerald-600"
+                      }`}
+                    >
+                      {entry.kind === "expense" ? "-" : "+"}
+                      {formatYen(entry.data.amount)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {monthly.length === 0 && (
+            <p className="py-10 text-center text-sm text-slate-400">まだ記録がありません</p>
+          )}
+          {monthly.map((m) => (
+            <div key={m.monthKey} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <button
+                onClick={() => setExpandedMonth((prev) => (prev === m.monthKey ? null : m.monthKey))}
+                className="flex w-full items-center justify-between px-4 py-3.5 text-left"
+              >
+                <span className="text-sm font-semibold text-slate-700">{formatYearMonthLabelJP(m.monthKey)}</span>
+                <span className="text-sm">
+                  <span className="font-medium text-emerald-600">収入 {formatYen(m.incomeTotal)}</span>
+                  <span className="mx-1.5 text-slate-300">/</span>
+                  <span className="font-medium text-rose-500">支出 {formatYen(m.expenseTotal)}</span>
+                </span>
+              </button>
+              {expandedMonth === m.monthKey && (
+                <div className="space-y-1.5 border-t border-slate-100 px-4 py-3">
+                  {Object.keys(m.categoryTotals).length === 0 && (
+                    <p className="text-xs text-slate-400">支出の記録がありません</p>
+                  )}
+                  {Object.entries(m.categoryTotals)
+                    .sort(([, a], [, b]) => b - a)
+                    .map(([category, total]) => (
+                      <div key={category} className="flex items-center justify-between text-xs">
+                        <span className="text-slate-500">{category}</span>
+                        <span className="font-medium text-slate-700">{formatYen(total)}</span>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="fixed inset-x-0 bottom-16 z-10 mx-auto flex w-full max-w-md justify-center px-4">
+        <div className="flex gap-1 rounded-xl border border-slate-200 bg-white/95 p-1 shadow-md backdrop-blur">
+          <button
+            onClick={() => setMode("day")}
+            className={`rounded-lg px-8 py-1.5 text-sm font-medium transition ${
+              mode === "day" ? "bg-emerald-600 text-white" : "text-slate-500"
+            }`}
+          >
+            日
+          </button>
+          <button
+            onClick={() => setMode("month")}
+            className={`rounded-lg px-8 py-1.5 text-sm font-medium transition ${
+              mode === "month" ? "bg-emerald-600 text-white" : "text-slate-500"
+            }`}
+          >
+            月
+          </button>
+        </div>
+      </div>
+
+      {selected && <DetailModal entry={selected} onClose={() => setSelected(null)} />}
+    </div>
+  );
+}

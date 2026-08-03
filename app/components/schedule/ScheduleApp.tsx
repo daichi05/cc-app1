@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useLocalStorage } from "@/lib/schedule/useLocalStorage";
+import { useLocalStorage } from "@/lib/useLocalStorage";
 import { DEFAULT_TEMPLATE, cloneTemplate } from "@/lib/schedule/defaultTemplate";
 import { overlaps, sortBlocks, findNearestFreeSlot } from "@/lib/schedule/blockUtils";
 import { STORAGE_KEYS, DEFAULT_DROPPED_DURATION } from "@/lib/schedule/constants";
