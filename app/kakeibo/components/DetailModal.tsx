@@ -2,7 +2,7 @@
 
 import type { DailyEntry } from "@/lib/kakeibo/calculations";
 import { PAYMENT_METHOD_LABELS } from "@/lib/kakeibo/constants";
-import { formatMonthDayWeekdayJP } from "@/lib/kakeibo/dateUtils";
+import { formatFullDateLabelJP, formatMonthDayWeekdayJP } from "@/lib/kakeibo/dateUtils";
 
 type Props = {
   entry: DailyEntry;
@@ -57,6 +57,14 @@ export default function DetailModal({ entry, onClose }: Props) {
               <dt className="text-slate-400">{kind === "expense" ? "支払い方法" : "入金先"}</dt>
               <dd className="font-medium text-slate-700">{PAYMENT_METHOD_LABELS[data.paymentMethod]}</dd>
             </div>
+            {kind === "expense" && data.paymentMethod === "credit" && (
+              <div className="flex justify-between px-3 py-2.5 text-sm">
+                <dt className="text-slate-400">引き落とし予定日</dt>
+                <dd className="font-medium text-slate-700">
+                  {data.billingDate ? formatFullDateLabelJP(data.billingDate) : "未定"}
+                </dd>
+              </div>
+            )}
             {data.memo && (
               <div className="flex justify-between px-3 py-2.5 text-sm">
                 <dt className="text-slate-400">メモ</dt>

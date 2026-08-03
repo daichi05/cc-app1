@@ -16,6 +16,11 @@ export function currentMonthKey(): string {
   return todayKey().slice(0, 7);
 }
 
+export function formatMonthDayJP(dateKey: string): string {
+  const [, m, d] = dateKey.split("-").map(Number);
+  return `${m}/${d}`;
+}
+
 export function formatMonthDayWeekdayJP(dateKey: string): string {
   const [y, m, d] = dateKey.split("-").map(Number);
   const date = new Date(y, m - 1, d);

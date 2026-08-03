@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useLocalStorage } from "@/lib/useLocalStorage";
 import { STORAGE_KEYS } from "@/lib/kakeibo/constants";
-import type { Balance, Expense, Income, PaymentMethod } from "@/lib/kakeibo/types";
+import type { AssetPaymentMethod, Balance, Expense, Income } from "@/lib/kakeibo/types";
 import BottomNav from "./BottomNav";
 import HomeTab from "./HomeTab";
 import BalanceTab from "./BalanceTab";
@@ -13,7 +13,7 @@ import HistoryTab from "./HistoryTab";
 
 export type TabKey = "home" | "balance" | "input" | "history";
 
-const DEFAULT_BALANCE: Balance = { cash: 0, paypay: 0, suica: 0, bank: 0 };
+const DEFAULT_BALANCE: Balance = { cash: 0, paypay: 0, suica: 0, rakutenpay: 0, debit: 0 };
 
 const TAB_TITLES: Record<TabKey, string> = {
   home: "ホーム",
@@ -28,13 +28,16 @@ export default function KakeiboApp() {
   const [incomes, setIncomes] = useLocalStorage<Income[]>(STORAGE_KEYS.incomes, []);
   const [tab, setTab] = useState<TabKey>("home");
 
-  const adjustBalance = (method: PaymentMethod, delta: number) => {
+  const adjustBalance = (method: AssetPaymentMethod, delta: number) => {
     setBalance((prev) => ({ ...prev, [method]: prev[method] + delta }));
   };
 
   const addExpense = (input: Omit<Expense, "id">) => {
     setExpenses((prev) => [{ ...input, id: crypto.randomUUID() }, ...prev]);
-    adjustBalance(input.paymentMethod, -input.amount);
+    // クレジットカードは実際の引き落としまで残高に影響しないため対象外
+    if (input.paymentMethod !== "credit") {
+      adjustBalance(input.paymentMethod, -input.amount);
+    }
   };
 
   const addIncome = (input: Omit<Income, "id">) => {
@@ -42,7 +45,7 @@ export default function KakeiboApp() {
     adjustBalance(input.paymentMethod, input.amount);
   };
 
-  const updateBalanceField = (method: PaymentMethod, amount: number) => {
+  const updateBalanceField = (method: AssetPaymentMethod, amount: number) => {
     setBalance((prev) => ({ ...prev, [method]: amount }));
   };
 
@@ -63,7 +66,9 @@ export default function KakeiboApp() {
 
       <main className="flex-1 overflow-y-auto px-4 pb-24 pt-4">
         {tab === "home" && <HomeTab balance={balance} incomes={incomes} expenses={expenses} />}
-        {tab === "balance" && <BalanceTab balance={balance} onUpdate={updateBalanceField} />}
+        {tab === "balance" && (
+          <BalanceTab balance={balance} expenses={expenses} onUpdate={updateBalanceField} />
+        )}
         {tab === "input" && <ExpenseInputTab onAddExpense={addExpense} onAddIncome={addIncome} />}
         {tab === "history" && <HistoryTab expenses={expenses} incomes={incomes} />}
       </main>

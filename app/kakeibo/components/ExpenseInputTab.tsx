@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import type { Category, Expense, Income, PaymentMethod } from "@/lib/kakeibo/types";
 import { CATEGORIES } from "@/lib/kakeibo/categories";
-import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from "@/lib/kakeibo/constants";
+import { ASSET_PAYMENT_METHODS, PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from "@/lib/kakeibo/constants";
 import { todayKey } from "@/lib/kakeibo/dateUtils";
 import { fileToCompressedDataUrl } from "@/lib/kakeibo/imageUtils";
 
@@ -20,20 +20,32 @@ export default function ExpenseInputTab({ onAddExpense, onAddIncome }: Props) {
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState<PaymentMethod>("cash");
   const [date, setDate] = useState(todayKey());
+  const [billingDate, setBillingDate] = useState("");
   const [memo, setMemo] = useState("");
   const [receiptImage, setReceiptImage] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const methodOptions = entryType === "expense" ? PAYMENT_METHODS : ASSET_PAYMENT_METHODS;
+
   const resetForm = () => {
     setCategory(null);
     setAmount("");
     setMethod("cash");
     setDate(todayKey());
+    setBillingDate("");
     setMemo("");
     setReceiptImage(undefined);
     if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const switchEntryType = (next: EntryType) => {
+    setEntryType(next);
+    // クレジットカードは収入の入金先として選べないため、切り替え時にリセットする
+    if (next === "income" && method === "credit") {
+      setMethod("cash");
+    }
   };
 
   const handleFile = async (file: File | null) => {
@@ -62,15 +74,17 @@ export default function ExpenseInputTab({ onAddExpense, onAddIncome }: Props) {
         category,
         amount: Math.round(numericAmount),
         paymentMethod: method,
+        billingDate: method === "credit" ? billingDate || undefined : undefined,
         receiptImage,
         memo: memo.trim() || undefined,
       });
       setToast("支出を登録しました");
     } else {
+      const assetMethod = method === "credit" ? "cash" : method;
       onAddIncome({
         date,
         amount: Math.round(numericAmount),
-        paymentMethod: method,
+        paymentMethod: assetMethod,
         memo: memo.trim() || undefined,
       });
       setToast("収入を登録しました");
@@ -87,7 +101,7 @@ export default function ExpenseInputTab({ onAddExpense, onAddIncome }: Props) {
 
       <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
         <button
-          onClick={() => setEntryType("expense")}
+          onClick={() => switchEntryType("expense")}
           className={`rounded-lg py-2 text-sm font-medium transition ${
             entryType === "expense" ? "bg-white text-emerald-600 shadow-sm" : "text-slate-500"
           }`}
@@ -95,7 +109,7 @@ export default function ExpenseInputTab({ onAddExpense, onAddIncome }: Props) {
           支出
         </button>
         <button
-          onClick={() => setEntryType("income")}
+          onClick={() => switchEntryType("income")}
           className={`rounded-lg py-2 text-sm font-medium transition ${
             entryType === "income" ? "bg-white text-emerald-600 shadow-sm" : "text-slate-500"
           }`}
@@ -144,8 +158,8 @@ export default function ExpenseInputTab({ onAddExpense, onAddIncome }: Props) {
         <label className="mb-2 block text-xs font-medium text-slate-500">
           {entryType === "expense" ? "支払い方法" : "入金先"}
         </label>
-        <div className="grid grid-cols-4 gap-2">
-          {PAYMENT_METHODS.map((m) => (
+        <div className="grid grid-cols-3 gap-2">
+          {methodOptions.map((m) => (
             <button
               key={m}
               onClick={() => setMethod(m)}
@@ -170,6 +184,18 @@ export default function ExpenseInputTab({ onAddExpense, onAddIncome }: Props) {
           className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-emerald-500"
         />
       </div>
+
+      {entryType === "expense" && method === "credit" && (
+        <div>
+          <label className="mb-2 block text-xs font-medium text-slate-500">引き落とし予定日(任意)</label>
+          <input
+            type="date"
+            value={billingDate}
+            onChange={(e) => setBillingDate(e.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-emerald-500"
+          />
+        </div>
+      )}
 
       {entryType === "expense" && (
         <div>

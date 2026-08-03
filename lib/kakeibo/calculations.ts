@@ -5,7 +5,7 @@ export type DailyEntry =
   | { kind: "income"; data: Income };
 
 export function totalBalance(balance: Balance): number {
-  return balance.cash + balance.paypay + balance.suica + balance.bank;
+  return balance.cash + balance.paypay + balance.suica + balance.rakutenpay + balance.debit;
 }
 
 export function monthKeyOf(dateKey: string): string {
