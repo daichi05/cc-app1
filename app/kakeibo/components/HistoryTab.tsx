@@ -2,7 +2,14 @@
 
 import { useMemo, useState } from "react";
 import type { Expense, Income } from "@/lib/kakeibo/types";
-import { dailyTotalsInMonth, groupByDateDesc, monthlySummaries, type DailyEntry } from "@/lib/kakeibo/calculations";
+import {
+  categoryTotalsForMonths,
+  dailyCategoryTotalsInMonth,
+  dailyTotalsInMonth,
+  groupByDateDesc,
+  monthlySummaries,
+  type DailyEntry,
+} from "@/lib/kakeibo/calculations";
 import {
   currentMonthKey,
   daysInMonth,
@@ -10,8 +17,9 @@ import {
   formatMonthLabelJP,
   formatYearMonthLabelJP,
 } from "@/lib/kakeibo/dateUtils";
+import { CATEGORIES, CATEGORY_COLORS } from "@/lib/kakeibo/categories";
 import { PAYMENT_METHOD_LABELS } from "@/lib/kakeibo/constants";
-import BarChart from "./BarChart";
+import BarChart, { type LegendItem, type StackSegment } from "./BarChart";
 import DetailModal from "./DetailModal";
 
 type Props = {
@@ -22,13 +30,38 @@ type Props = {
 };
 
 type Mode = "day" | "month";
+type ChartMode = "expense" | "income";
+
+const INCOME_COLOR = "#059669";
 
 function formatYen(amount: number): string {
   return `${amount.toLocaleString("ja-JP")}円`;
 }
 
+function formatAxisYen(amount: number): string {
+  if (amount <= 0) return "0";
+  return `${(amount / 10000).toLocaleString("ja-JP", { maximumFractionDigits: 1 })}万`;
+}
+
+function categoryBarsAndLegend(perPeriod: Record<string, number>[]): { bars: StackSegment[][]; legend: LegendItem[] } {
+  const presentCategories = CATEGORIES.filter((c) => perPeriod.some((d) => (d[c] ?? 0) > 0));
+  const bars = perPeriod.map((d) =>
+    presentCategories.map((c) => ({ key: c, color: CATEGORY_COLORS[c], value: d[c] ?? 0 }))
+  );
+  const legend = presentCategories.map((c) => ({ key: c, label: c, color: CATEGORY_COLORS[c] }));
+  return { bars, legend };
+}
+
+function incomeBarsAndLegend(values: number[]): { bars: StackSegment[][]; legend: LegendItem[] } {
+  return {
+    bars: values.map((v) => [{ key: "income", color: INCOME_COLOR, value: v }]),
+    legend: [{ key: "income", label: "収入", color: INCOME_COLOR }],
+  };
+}
+
 export default function HistoryTab({ expenses, incomes, onUpdateExpense, onUpdateIncome }: Props) {
   const [mode, setMode] = useState<Mode>("day");
+  const [chartMode, setChartMode] = useState<ChartMode>("expense");
   const [selected, setSelected] = useState<DailyEntry | null>(null);
   const [expandedMonth, setExpandedMonth] = useState<string | null>(null);
 
@@ -42,22 +75,47 @@ export default function HistoryTab({ expenses, incomes, onUpdateExpense, onUpdat
   const dailyChart = useMemo(() => {
     const monthKey = currentMonthKey();
     const totalDays = daysInMonth(monthKey);
-    const { expensePerDay, incomePerDay } = dailyTotalsInMonth(expenses, incomes, monthKey, totalDays);
-    return {
-      labels: Array.from({ length: totalDays }, (_, i) => (i === 0 || (i + 1) % 5 === 0 ? String(i + 1) : "")),
-      expensePerDay,
-      incomePerDay,
-    };
-  }, [expenses, incomes]);
+    const labels = Array.from({ length: totalDays }, (_, i) => (i === 0 || (i + 1) % 5 === 0 ? `${i + 1}日` : ""));
+
+    if (chartMode === "expense") {
+      const perDay = dailyCategoryTotalsInMonth(expenses, monthKey, totalDays);
+      return { labels, ...categoryBarsAndLegend(perDay) };
+    }
+    const { incomePerDay } = dailyTotalsInMonth(expenses, incomes, monthKey, totalDays);
+    return { labels, ...incomeBarsAndLegend(incomePerDay) };
+  }, [expenses, incomes, chartMode]);
 
   const monthlyChart = useMemo(() => {
     const recent = monthly.slice(0, 6).slice().reverse();
-    return {
-      labels: recent.map((m) => formatMonthLabelJP(m.monthKey)),
-      incomeTotals: recent.map((m) => m.incomeTotal),
-      expenseTotals: recent.map((m) => m.expenseTotal),
-    };
-  }, [monthly]);
+    const labels = recent.map((m) => formatMonthLabelJP(m.monthKey));
+
+    if (chartMode === "expense") {
+      const perMonth = categoryTotalsForMonths(expenses, recent.map((m) => m.monthKey));
+      return { labels, ...categoryBarsAndLegend(perMonth) };
+    }
+    return { labels, ...incomeBarsAndLegend(recent.map((m) => m.incomeTotal)) };
+  }, [monthly, expenses, chartMode]);
+
+  const chartModeToggle = (
+    <div className="mb-3 flex gap-1 rounded-lg bg-slate-100 p-1">
+      <button
+        onClick={() => setChartMode("expense")}
+        className={`flex-1 rounded-md py-1 text-xs font-medium transition ${
+          chartMode === "expense" ? "bg-white text-rose-500 shadow-sm" : "text-slate-500"
+        }`}
+      >
+        支出
+      </button>
+      <button
+        onClick={() => setChartMode("income")}
+        className={`flex-1 rounded-md py-1 text-xs font-medium transition ${
+          chartMode === "income" ? "bg-white text-emerald-600 shadow-sm" : "text-slate-500"
+        }`}
+      >
+        収入
+      </button>
+    </div>
+  );
 
   return (
     <div className="space-y-4 pb-16">
@@ -66,12 +124,12 @@ export default function HistoryTab({ expenses, incomes, onUpdateExpense, onUpdat
           {dailyGroups.length > 0 && (
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
               <p className="mb-2 text-xs font-semibold text-slate-500">{formatMonthLabelJP(currentMonthKey())}の日別推移</p>
+              {chartModeToggle}
               <BarChart
                 labels={dailyChart.labels}
-                series={[
-                  { name: "支出", color: "#f43f5e", values: dailyChart.expensePerDay },
-                  { name: "収入", color: "#059669", values: dailyChart.incomePerDay },
-                ]}
+                bars={dailyChart.bars}
+                legend={dailyChart.legend}
+                formatAxisValue={formatAxisYen}
               />
             </div>
           )}
@@ -121,12 +179,12 @@ export default function HistoryTab({ expenses, incomes, onUpdateExpense, onUpdat
           {monthly.length > 0 && (
             <div className="mb-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
               <p className="mb-2 text-xs font-semibold text-slate-500">月次推移</p>
+              {chartModeToggle}
               <BarChart
                 labels={monthlyChart.labels}
-                series={[
-                  { name: "収入", color: "#059669", values: monthlyChart.incomeTotals },
-                  { name: "支出", color: "#f43f5e", values: monthlyChart.expenseTotals },
-                ]}
+                bars={monthlyChart.bars}
+                legend={monthlyChart.legend}
+                formatAxisValue={formatAxisYen}
               />
             </div>
           )}

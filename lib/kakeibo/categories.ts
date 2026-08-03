@@ -12,6 +12,18 @@ export const CATEGORIES: Category[] = [
   "その他",
 ];
 
+export const CATEGORY_COLORS: Record<Category, string> = {
+  食費: "#f59e0b",
+  外食費: "#fb923c",
+  菓子: "#f472b6",
+  交通費: "#38bdf8",
+  交際費: "#a78bfa",
+  日用品: "#34d399",
+  娯楽費: "#facc15",
+  医療費: "#f87171",
+  その他: "#94a3b8",
+};
+
 export const CATEGORY_DESCRIPTIONS: Record<Category, string> = {
   食費: "自炊のための食材・調味料等の材料購入",
   外食費: "飲食店での飲食、テイクアウト等の既製品・調理済み食品の購入",

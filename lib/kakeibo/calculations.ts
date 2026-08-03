@@ -73,6 +73,27 @@ export function dailyTotalsInMonth(
   return { expensePerDay, incomePerDay };
 }
 
+/** Per-day-of-month category breakdown (index 0 = day 1), for the daily expense chart. */
+export function dailyCategoryTotalsInMonth(
+  expenses: Expense[],
+  monthKey: string,
+  totalDays: number
+): Record<string, number>[] {
+  const perDay: Record<string, number>[] = Array.from({ length: totalDays }, () => ({}));
+  expensesInMonth(expenses, monthKey).forEach((e) => {
+    const day = Number(e.date.slice(8, 10));
+    if (day >= 1 && day <= totalDays) {
+      perDay[day - 1][e.category] = (perDay[day - 1][e.category] ?? 0) + e.amount;
+    }
+  });
+  return perDay;
+}
+
+/** Per-month category breakdown for the given months, for the monthly expense chart. */
+export function categoryTotalsForMonths(expenses: Expense[], monthKeys: string[]): Record<string, number>[] {
+  return monthKeys.map((monthKey) => categoryTotalsFor(expensesInMonth(expenses, monthKey)));
+}
+
 export function monthlySummaries(expenses: Expense[], incomes: Income[]) {
   const months = new Set<string>([
     ...expenses.map((e) => monthKeyOf(e.date)),
