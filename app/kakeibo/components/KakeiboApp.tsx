@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useLocalStorage } from "@/lib/useLocalStorage";
 import { STORAGE_KEYS } from "@/lib/kakeibo/constants";
 import type { AssetPaymentMethod, Balance, Expense, Income } from "@/lib/kakeibo/types";
+import { syncExpenseToSheet, syncIncomeToSheet } from "@/lib/kakeibo/sheetSync";
 import BottomNav from "./BottomNav";
 import HomeTab from "./HomeTab";
 import BalanceTab from "./BalanceTab";
@@ -33,16 +34,20 @@ export default function KakeiboApp() {
   };
 
   const addExpense = (input: Omit<Expense, "id">) => {
-    setExpenses((prev) => [{ ...input, id: crypto.randomUUID() }, ...prev]);
+    const expense: Expense = { ...input, id: crypto.randomUUID() };
+    setExpenses((prev) => [expense, ...prev]);
     // クレジットカードは実際の引き落としまで残高に影響しないため対象外
     if (input.paymentMethod !== "credit") {
       adjustBalance(input.paymentMethod, -input.amount);
     }
+    syncExpenseToSheet(expense);
   };
 
   const addIncome = (input: Omit<Income, "id">) => {
-    setIncomes((prev) => [{ ...input, id: crypto.randomUUID() }, ...prev]);
+    const income: Income = { ...input, id: crypto.randomUUID() };
+    setIncomes((prev) => [income, ...prev]);
     adjustBalance(input.paymentMethod, input.amount);
+    syncIncomeToSheet(income);
   };
 
   const updateBalanceField = (method: AssetPaymentMethod, amount: number) => {

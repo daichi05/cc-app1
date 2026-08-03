@@ -6,6 +6,7 @@ import { DEFAULT_TEMPLATE, cloneTemplate } from "@/lib/schedule/defaultTemplate"
 import { overlaps, sortBlocks, findNearestFreeSlot } from "@/lib/schedule/blockUtils";
 import { STORAGE_KEYS, DEFAULT_DROPPED_DURATION } from "@/lib/schedule/constants";
 import { addDays, addMonths, dateKey } from "@/lib/schedule/dateUtils";
+import { syncDayToSheet } from "@/lib/schedule/sheetSync";
 import type { DayMap, Goals, ListItem, TimeBlock, ViewMode } from "@/lib/schedule/types";
 import Header from "./Header";
 import WeekView from "./WeekView";
@@ -73,6 +74,7 @@ export default function ScheduleApp() {
       { id: crypto.randomUUID(), title: block.title, start: block.start, end: block.end, kind: "custom" },
     ]);
     setDayMap((prev) => ({ ...prev, [dateKeyStr]: updated }));
+    syncDayToSheet(dateKeyStr, updated);
     return true;
   };
 
@@ -95,6 +97,7 @@ export default function ScheduleApp() {
       },
     ]);
     setDayMap((prev) => ({ ...prev, [dateKeyStr]: updated }));
+    syncDayToSheet(dateKeyStr, updated);
   };
 
   const updateBlock = (
@@ -110,6 +113,7 @@ export default function ScheduleApp() {
       current.map((b) => (b.id === blockId ? { ...b, ...patch } : b))
     );
     setDayMap((prev) => ({ ...prev, [dateKeyStr]: updated }));
+    syncDayToSheet(dateKeyStr, updated);
     return true;
   };
 
@@ -117,6 +121,7 @@ export default function ScheduleApp() {
     const current = dayMap[dateKeyStr] ?? cloneTemplate(template);
     const updated = current.filter((b) => b.id !== blockId);
     setDayMap((prev) => ({ ...prev, [dateKeyStr]: updated }));
+    syncDayToSheet(dateKeyStr, updated);
   };
 
   // --- want / todo list mutations ---
