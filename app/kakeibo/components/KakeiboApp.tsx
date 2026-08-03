@@ -54,6 +54,23 @@ export default function KakeiboApp() {
     setBalance((prev) => ({ ...prev, [method]: amount }));
   };
 
+  const updateExpense = (id: string, patch: Omit<Expense, "id">) => {
+    const old = expenses.find((e) => e.id === id);
+    if (!old) return;
+    setExpenses((prev) => prev.map((e) => (e.id === id ? { ...patch, id } : e)));
+    // 古い支払い方法の残高を戻してから、新しい支払い方法の残高を減らす(クレジットカードは対象外)
+    if (old.paymentMethod !== "credit") adjustBalance(old.paymentMethod, old.amount);
+    if (patch.paymentMethod !== "credit") adjustBalance(patch.paymentMethod, -patch.amount);
+  };
+
+  const updateIncome = (id: string, patch: Omit<Income, "id">) => {
+    const old = incomes.find((i) => i.id === id);
+    if (!old) return;
+    setIncomes((prev) => prev.map((i) => (i.id === id ? { ...patch, id } : i)));
+    adjustBalance(old.paymentMethod, -old.amount);
+    adjustBalance(patch.paymentMethod, patch.amount);
+  };
+
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-gradient-to-b from-emerald-50 via-white to-white">
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200/70 bg-white/90 px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] backdrop-blur">
@@ -72,10 +89,23 @@ export default function KakeiboApp() {
       <main className="flex-1 overflow-y-auto px-4 pb-24 pt-4">
         {tab === "home" && <HomeTab balance={balance} incomes={incomes} expenses={expenses} />}
         {tab === "balance" && (
-          <BalanceTab balance={balance} expenses={expenses} onUpdate={updateBalanceField} />
+          <BalanceTab
+            balance={balance}
+            expenses={expenses}
+            onUpdate={updateBalanceField}
+            onUpdateExpense={updateExpense}
+            onUpdateIncome={updateIncome}
+          />
         )}
         {tab === "input" && <ExpenseInputTab onAddExpense={addExpense} onAddIncome={addIncome} />}
-        {tab === "history" && <HistoryTab expenses={expenses} incomes={incomes} />}
+        {tab === "history" && (
+          <HistoryTab
+            expenses={expenses}
+            incomes={incomes}
+            onUpdateExpense={updateExpense}
+            onUpdateIncome={updateIncome}
+          />
+        )}
       </main>
 
       <BottomNav current={tab} onChange={setTab} />

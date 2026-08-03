@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { AssetPaymentMethod, Balance, Expense } from "@/lib/kakeibo/types";
+import type { AssetPaymentMethod, Balance, Expense, Income } from "@/lib/kakeibo/types";
 import { sumAmount, totalBalance, type DailyEntry } from "@/lib/kakeibo/calculations";
 import { ASSET_PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from "@/lib/kakeibo/constants";
 import { formatMonthDayJP } from "@/lib/kakeibo/dateUtils";
@@ -11,6 +11,8 @@ type Props = {
   balance: Balance;
   expenses: Expense[];
   onUpdate: (method: AssetPaymentMethod, amount: number) => void;
+  onUpdateExpense: (id: string, patch: Omit<Expense, "id">) => void;
+  onUpdateIncome: (id: string, patch: Omit<Income, "id">) => void;
 };
 
 const CAPTIONS: Partial<Record<AssetPaymentMethod, string>> = {
@@ -21,7 +23,7 @@ function formatYen(amount: number): string {
   return `${amount.toLocaleString("ja-JP")}円`;
 }
 
-export default function BalanceTab({ balance, expenses, onUpdate }: Props) {
+export default function BalanceTab({ balance, expenses, onUpdate, onUpdateExpense, onUpdateIncome }: Props) {
   const [editing, setEditing] = useState<AssetPaymentMethod | null>(null);
   const [draft, setDraft] = useState("");
   const [selectedCreditExpense, setSelectedCreditExpense] = useState<DailyEntry | null>(null);
@@ -114,7 +116,12 @@ export default function BalanceTab({ balance, expenses, onUpdate }: Props) {
       </div>
 
       {selectedCreditExpense && (
-        <DetailModal entry={selectedCreditExpense} onClose={() => setSelectedCreditExpense(null)} />
+        <DetailModal
+          entry={selectedCreditExpense}
+          onClose={() => setSelectedCreditExpense(null)}
+          onUpdateExpense={onUpdateExpense}
+          onUpdateIncome={onUpdateIncome}
+        />
       )}
     </div>
   );

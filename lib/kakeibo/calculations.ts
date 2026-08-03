@@ -51,6 +51,28 @@ export function groupByDateDesc(
   return map;
 }
 
+/** Per-day-of-month totals (index 0 = day 1) for the given month, for the daily trend chart. */
+export function dailyTotalsInMonth(
+  expenses: Expense[],
+  incomes: Income[],
+  monthKey: string,
+  totalDays: number
+): { expensePerDay: number[]; incomePerDay: number[] } {
+  const expensePerDay = new Array(totalDays).fill(0);
+  const incomePerDay = new Array(totalDays).fill(0);
+
+  expensesInMonth(expenses, monthKey).forEach((e) => {
+    const day = Number(e.date.slice(8, 10));
+    if (day >= 1 && day <= totalDays) expensePerDay[day - 1] += e.amount;
+  });
+  incomesInMonth(incomes, monthKey).forEach((i) => {
+    const day = Number(i.date.slice(8, 10));
+    if (day >= 1 && day <= totalDays) incomePerDay[day - 1] += i.amount;
+  });
+
+  return { expensePerDay, incomePerDay };
+}
+
 export function monthlySummaries(expenses: Expense[], incomes: Income[]) {
   const months = new Set<string>([
     ...expenses.map((e) => monthKeyOf(e.date)),

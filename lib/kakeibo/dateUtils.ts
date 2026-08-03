@@ -41,3 +41,8 @@ export function formatFullDateLabelJP(dateKey: string): string {
   const [, m, d] = dateKey.split("-").map(Number);
   return `${m}月${d}日`;
 }
+
+export function daysInMonth(monthKey: string): number {
+  const [y, m] = monthKey.split("-").map(Number);
+  return new Date(y, m, 0).getDate();
+}

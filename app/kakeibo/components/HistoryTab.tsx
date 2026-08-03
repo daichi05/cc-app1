@@ -2,14 +2,23 @@
 
 import { useMemo, useState } from "react";
 import type { Expense, Income } from "@/lib/kakeibo/types";
-import { groupByDateDesc, monthlySummaries, type DailyEntry } from "@/lib/kakeibo/calculations";
-import { formatMonthDayWeekdayJP, formatYearMonthLabelJP } from "@/lib/kakeibo/dateUtils";
+import { dailyTotalsInMonth, groupByDateDesc, monthlySummaries, type DailyEntry } from "@/lib/kakeibo/calculations";
+import {
+  currentMonthKey,
+  daysInMonth,
+  formatMonthDayWeekdayJP,
+  formatMonthLabelJP,
+  formatYearMonthLabelJP,
+} from "@/lib/kakeibo/dateUtils";
 import { PAYMENT_METHOD_LABELS } from "@/lib/kakeibo/constants";
+import BarChart from "./BarChart";
 import DetailModal from "./DetailModal";
 
 type Props = {
   expenses: Expense[];
   incomes: Income[];
+  onUpdateExpense: (id: string, patch: Omit<Expense, "id">) => void;
+  onUpdateIncome: (id: string, patch: Omit<Income, "id">) => void;
 };
 
 type Mode = "day" | "month";
@@ -18,7 +27,7 @@ function formatYen(amount: number): string {
   return `${amount.toLocaleString("ja-JP")}円`;
 }
 
-export default function HistoryTab({ expenses, incomes }: Props) {
+export default function HistoryTab({ expenses, incomes, onUpdateExpense, onUpdateIncome }: Props) {
   const [mode, setMode] = useState<Mode>("day");
   const [selected, setSelected] = useState<DailyEntry | null>(null);
   const [expandedMonth, setExpandedMonth] = useState<string | null>(null);
@@ -30,10 +39,42 @@ export default function HistoryTab({ expenses, incomes }: Props) {
 
   const monthly = useMemo(() => monthlySummaries(expenses, incomes), [expenses, incomes]);
 
+  const dailyChart = useMemo(() => {
+    const monthKey = currentMonthKey();
+    const totalDays = daysInMonth(monthKey);
+    const { expensePerDay, incomePerDay } = dailyTotalsInMonth(expenses, incomes, monthKey, totalDays);
+    return {
+      labels: Array.from({ length: totalDays }, (_, i) => (i === 0 || (i + 1) % 5 === 0 ? String(i + 1) : "")),
+      expensePerDay,
+      incomePerDay,
+    };
+  }, [expenses, incomes]);
+
+  const monthlyChart = useMemo(() => {
+    const recent = monthly.slice(0, 6).slice().reverse();
+    return {
+      labels: recent.map((m) => formatMonthLabelJP(m.monthKey)),
+      incomeTotals: recent.map((m) => m.incomeTotal),
+      expenseTotals: recent.map((m) => m.expenseTotal),
+    };
+  }, [monthly]);
+
   return (
     <div className="space-y-4 pb-16">
       {mode === "day" ? (
         <div className="space-y-4">
+          {dailyGroups.length > 0 && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <p className="mb-2 text-xs font-semibold text-slate-500">{formatMonthLabelJP(currentMonthKey())}の日別推移</p>
+              <BarChart
+                labels={dailyChart.labels}
+                series={[
+                  { name: "支出", color: "#f43f5e", values: dailyChart.expensePerDay },
+                  { name: "収入", color: "#059669", values: dailyChart.incomePerDay },
+                ]}
+              />
+            </div>
+          )}
           {dailyGroups.length === 0 && (
             <p className="py-10 text-center text-sm text-slate-400">まだ記録がありません</p>
           )}
@@ -77,6 +118,18 @@ export default function HistoryTab({ expenses, incomes }: Props) {
         </div>
       ) : (
         <div className="space-y-2">
+          {monthly.length > 0 && (
+            <div className="mb-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <p className="mb-2 text-xs font-semibold text-slate-500">月次推移</p>
+              <BarChart
+                labels={monthlyChart.labels}
+                series={[
+                  { name: "収入", color: "#059669", values: monthlyChart.incomeTotals },
+                  { name: "支出", color: "#f43f5e", values: monthlyChart.expenseTotals },
+                ]}
+              />
+            </div>
+          )}
           {monthly.length === 0 && (
             <p className="py-10 text-center text-sm text-slate-400">まだ記録がありません</p>
           )}
@@ -134,7 +187,14 @@ export default function HistoryTab({ expenses, incomes }: Props) {
         </div>
       </div>
 
-      {selected && <DetailModal entry={selected} onClose={() => setSelected(null)} />}
+      {selected && (
+        <DetailModal
+          entry={selected}
+          onClose={() => setSelected(null)}
+          onUpdateExpense={onUpdateExpense}
+          onUpdateIncome={onUpdateIncome}
+        />
+      )}
     </div>
   );
 }
