@@ -1,0 +1,90 @@
+// このファイルは、既存のApps Scriptプロジェクト(支出入力ログ用のコードが入っているプロジェクト)に
+// 「新しいスクリプトファイル」として追加してください。同じプロジェクト内に共存できます。
+//
+// 設定手順:
+// 1. 下の KAKEIBO_IMPORT_URL を本番のURLに書き換える(例: https://claude-code-eah2.vercel.app/api/kakeibo-import)
+// 2. KAKEIBO_IMPORT_SECRET を、Vercelに設定したものと同じ値に書き換える
+// 3. 「トリガー」画面で importPaymentEmails 関数を「時間主導型」「15分おき」などで実行するよう設定する
+
+const KAKEIBO_IMPORT_URL = "https://YOUR-DOMAIN.vercel.app/api/kakeibo-import";
+const KAKEIBO_IMPORT_SECRET = "REPLACE_WITH_THE_SAME_SECRET_AS_VERCEL";
+const PROCESSED_LABEL = "kakeibo-imported";
+
+function importPaymentEmails() {
+  const label = getOrCreateLabel_(PROCESSED_LABEL);
+  const query =
+    "newer_than:7d -label:" +
+    PROCESSED_LABEL +
+    " (from:no-reply@pay.rakuten.co.jp OR from:smbc-debit@smbc-card.com OR from:statement@vpass.ne.jp)";
+  const threads = GmailApp.search(query, 0, 20);
+
+  threads.forEach((thread) => {
+    thread.getMessages().forEach((message) => {
+      const from = message.getFrom();
+      const body = message.getPlainBody();
+      let parsed = null;
+
+      if (from.indexOf("pay.rakuten.co.jp") !== -1) {
+        parsed = parseRakutenPay_(body);
+      } else if (from.indexOf("smbc-debit@smbc-card.com") !== -1) {
+        parsed = parseSmbc_(body, "デビットカード", "debit");
+      } else if (from.indexOf("statement@vpass.ne.jp") !== -1) {
+        parsed = parseSmbc_(body, "クレジットカード", "credit");
+      }
+
+      if (parsed) {
+        sendToKakeibo_(parsed);
+      }
+    });
+    thread.addLabel(label);
+  });
+}
+
+function getOrCreateLabel_(name) {
+  return GmailApp.getUserLabelByName(name) || GmailApp.createLabel(name);
+}
+
+// 楽天ペイの「楽天ペイお支払い完了のお知らせ」メールを解析
+// (実際のメール本文で動作確認済み: ▼ご利用店舗/▼ご利用日時/▼決済総額 の行の直後に値が来る書式)
+function parseRakutenPay_(body) {
+  const shopMatch = body.match(/ご利用店舗\s*\n+([^\n]+)/);
+  const amountMatch = body.match(/決済総額\s*\n+[¥￥]([\d,]+)/);
+  const dateMatch = body.match(/ご利用日時\s*\n+(\d{4})\/(\d{2})\/(\d{2})/);
+  if (!amountMatch || !dateMatch) return null;
+
+  return {
+    date: dateMatch[1] + "-" + dateMatch[2] + "-" + dateMatch[3],
+    category: "その他",
+    amount: Number(amountMatch[1].replace(/,/g, "")),
+    paymentMethod: "rakutenpay",
+    memo: shopMatch ? shopMatch[1].trim() : "楽天ペイ",
+  };
+}
+
+// 三井住友カード系(デビット/クレジット)の「カードご利用のお知らせ」メールを解析
+// (実際のメール本文で動作確認済み: 「利用日：」「利用先：」「利用金額：...円」という書式。
+//  先頭の記号(◇など)は環境によって変わりうるため、記号自体はマッチ対象にしない)
+function parseSmbc_(body, memoLabel, paymentMethod) {
+  const shopMatch = body.match(/利用先\s*[:：]\s*([^\n]+)/);
+  const amountMatch = body.match(/利用金額\s*[:：]\s*([\d,]+)\s*円/);
+  const dateMatch = body.match(/利用日\s*[:：]\s*(\d{4})\/(\d{2})\/(\d{2})/);
+  if (!amountMatch || !dateMatch) return null;
+
+  return {
+    date: dateMatch[1] + "-" + dateMatch[2] + "-" + dateMatch[3],
+    category: "その他",
+    amount: Number(amountMatch[1].replace(/,/g, "")),
+    paymentMethod: paymentMethod,
+    memo: shopMatch ? memoLabel + ": " + shopMatch[1].trim() : memoLabel,
+  };
+}
+
+function sendToKakeibo_(payload) {
+  UrlFetchApp.fetch(KAKEIBO_IMPORT_URL, {
+    method: "post",
+    contentType: "application/json",
+    headers: { "x-import-secret": KAKEIBO_IMPORT_SECRET },
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true,
+  });
+}

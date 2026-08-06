@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { PAYMENT_METHOD_LABELS } from "@/lib/kakeibo/constants";
+import type { PaymentMethod } from "@/lib/kakeibo/types";
 
 /**
- * External insert endpoint for the future Gmail-parsing automation. Secured by a
+ * External insert endpoint for the Gmail-parsing automation. Secured by a
  * shared secret (not user login, since the caller is a server-side script with no
  * browser session) and writes via the service role key, which bypasses RLS.
+ * Mirrors what the app's own addExpense does: insert the row, adjust the
+ * balance (skipped for credit card, same as manual entry), and best-effort
+ * sync to the Google Sheets backup.
  */
 export async function POST(request: NextRequest) {
   const secret = request.headers.get("x-import-secret");
@@ -20,14 +25,22 @@ export async function POST(request: NextRequest) {
   }
 
   const body = await request.json();
-  const { date, category, amount, paymentMethod, billingDate, memo } = body;
+  const { date, category, amount, paymentMethod, billingDate, memo } = body as {
+    date: string;
+    category: string;
+    amount: number;
+    paymentMethod: PaymentMethod;
+    billingDate?: string;
+    memo?: string;
+  };
 
   if (!date || !category || !amount || !paymentMethod) {
     return NextResponse.json({ ok: false, error: "missing fields" }, { status: 400 });
   }
 
   const supabase = createClient(supabaseUrl, serviceRoleKey);
-  const { error } = await supabase.from("expenses").insert({
+
+  const { error: insertError } = await supabase.from("expenses").insert({
     id: crypto.randomUUID(),
     user_id: userId,
     date,
@@ -37,9 +50,47 @@ export async function POST(request: NextRequest) {
     billing_date: billingDate ?? null,
     memo: memo ?? null,
   });
+  if (insertError) {
+    return NextResponse.json({ ok: false, error: insertError.message }, { status: 500 });
+  }
 
-  if (error) {
-    return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+  // クレジットカードは実際の引き落としまで残高に影響しないため対象外(アプリ本体と同じルール)
+  if (paymentMethod !== "credit") {
+    const { data: balanceRow } = await supabase
+      .from("balances")
+      .select("cash, paypay, suica, rakutenpay, debit")
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (balanceRow) {
+      const current = balanceRow as Record<string, number>;
+      await supabase
+        .from("balances")
+        .update({ [paymentMethod]: (current[paymentMethod] ?? 0) - amount })
+        .eq("user_id", userId);
+    }
+  }
+
+  const webAppUrl = process.env.GOOGLE_SHEETS_WEBAPP_URL;
+  if (webAppUrl) {
+    try {
+      await fetch(webAppUrl, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          app: "kakeibo",
+          type: "支出",
+          date,
+          category,
+          amount,
+          paymentMethod: PAYMENT_METHOD_LABELS[paymentMethod],
+          billingDate: billingDate ?? "",
+          memo: memo ?? "",
+        }),
+      });
+    } catch {
+      // シート同期の失敗はメイン処理をブロックしない
+    }
   }
 
   return NextResponse.json({ ok: true });
