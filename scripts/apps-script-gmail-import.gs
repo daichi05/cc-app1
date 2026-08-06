@@ -15,7 +15,16 @@ const PROCESSED_LABEL = "kakeibo-imported";
 // 「-label:kakeibo-imported」で常に未処理分だけを先頭(start:0)から取り直す。
 // (startをインクリメントして次ページを取ろうとすると、ラベル付与で母集団が
 //  ずれてしまい一部のメールを取りこぼすため、あえて毎回0から取り直している)
+//
+// Googleアカウント個人利用の場合、Apps Scriptは1回の実行につき約6分で
+// 強制終了される。大量のメールを一度に取り込む場合は間に合わないことがあるため、
+// 5分を目安に自主的に安全停止する(強制終了による中途半端な状態を避けるため)。
+// 未処理分は次回の実行(手動 or 定期トリガー)で続きから処理されるので、
+// 大量のバックフィル時は「実行」を数回繰り返せば最終的にすべて取り込まれる。
 function importPaymentEmails() {
+  const startTime = Date.now();
+  const TIME_BUDGET_MS = 5 * 60 * 1000;
+
   const label = getOrCreateLabel_(PROCESSED_LABEL);
   const query =
     "newer_than:7d -label:" +
@@ -26,10 +35,15 @@ function importPaymentEmails() {
   const MAX_PAGES = 20; // 安全のための上限(最大2000スレッドまで処理)
 
   for (let page = 0; page < MAX_PAGES; page++) {
+    if (Date.now() - startTime > TIME_BUDGET_MS) break;
+
     const threads = GmailApp.search(query, 0, PAGE_SIZE);
     if (threads.length === 0) break;
 
-    threads.forEach((thread) => {
+    for (let i = 0; i < threads.length; i++) {
+      if (Date.now() - startTime > TIME_BUDGET_MS) break;
+
+      const thread = threads[i];
       thread.getMessages().forEach((message) => {
         const from = message.getFrom();
         const body = message.getPlainBody();
@@ -48,7 +62,7 @@ function importPaymentEmails() {
         }
       });
       thread.addLabel(label);
-    });
+    }
 
     if (threads.length < PAGE_SIZE) break;
   }
