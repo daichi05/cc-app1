@@ -9,10 +9,14 @@
 const KAKEIBO_IMPORT_URL = "https://YOUR-DOMAIN.vercel.app/api/kakeibo-import";
 const KAKEIBO_IMPORT_SECRET = "REPLACE_WITH_THE_SAME_SECRET_AS_VERCEL";
 const PROCESSED_LABEL = "kakeibo-imported";
+// 解析またはAPI送信に失敗したメールに付けるラベル。ここが付いたものは自動では
+// 再試行しない(同じ内容なので再実行しても同じ結果になるため)。Gmailでこの
+// ラベルを検索すれば、どのメールが取り込めていないか確認できる。
+const FAILED_LABEL = "kakeibo-needs-review";
 
 // Gmailの検索は1回の呼び出しにつき最大件数の制限があるため、ページ単位で処理する。
-// 処理済みのスレッドにはその都度ラベルを付けて検索対象から外れるようにし、
-// 「-label:kakeibo-imported」で常に未処理分だけを先頭(start:0)から取り直す。
+// 処理済み・失敗のスレッドにはその都度ラベルを付けて検索対象から外れるようにし、
+// 「-label:...」で常に未処理分だけを先頭(start:0)から取り直す。
 // (startをインクリメントして次ページを取ろうとすると、ラベル付与で母集団が
 //  ずれてしまい一部のメールを取りこぼすため、あえて毎回0から取り直している)
 //
@@ -25,10 +29,13 @@ function importPaymentEmails() {
   const startTime = Date.now();
   const TIME_BUDGET_MS = 5 * 60 * 1000;
 
-  const label = getOrCreateLabel_(PROCESSED_LABEL);
+  const processedLabel = getOrCreateLabel_(PROCESSED_LABEL);
+  const failedLabel = getOrCreateLabel_(FAILED_LABEL);
   const query =
     "newer_than:7d -label:" +
     PROCESSED_LABEL +
+    " -label:" +
+    FAILED_LABEL +
     " (from:no-reply@pay.rakuten.co.jp OR from:smbc-debit@smbc-card.com OR from:statement@vpass.ne.jp)";
 
   const PAGE_SIZE = 100;
@@ -44,6 +51,8 @@ function importPaymentEmails() {
       if (Date.now() - startTime > TIME_BUDGET_MS) break;
 
       const thread = threads[i];
+      let allOk = true;
+
       thread.getMessages().forEach((message) => {
         const from = message.getFrom();
         const body = message.getPlainBody();
@@ -58,10 +67,13 @@ function importPaymentEmails() {
         }
 
         if (parsed) {
-          sendToKakeibo_(parsed);
+          if (!sendToKakeibo_(parsed)) allOk = false;
+        } else {
+          allOk = false;
         }
       });
-      thread.addLabel(label);
+
+      thread.addLabel(allOk ? processedLabel : failedLabel);
     }
 
     if (threads.length < PAGE_SIZE) break;
@@ -107,12 +119,14 @@ function parseSmbc_(body, memoLabel, paymentMethod) {
   };
 }
 
+// 成功したら true、失敗したら false を返す(呼び出し元でラベルの出し分けに使う)
 function sendToKakeibo_(payload) {
-  UrlFetchApp.fetch(KAKEIBO_IMPORT_URL, {
+  const response = UrlFetchApp.fetch(KAKEIBO_IMPORT_URL, {
     method: "post",
     contentType: "application/json",
     headers: { "x-import-secret": KAKEIBO_IMPORT_SECRET },
     payload: JSON.stringify(payload),
     muteHttpExceptions: true,
   });
+  return response.getResponseCode() === 200;
 }
