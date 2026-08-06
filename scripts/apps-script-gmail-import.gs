@@ -10,34 +10,48 @@ const KAKEIBO_IMPORT_URL = "https://YOUR-DOMAIN.vercel.app/api/kakeibo-import";
 const KAKEIBO_IMPORT_SECRET = "REPLACE_WITH_THE_SAME_SECRET_AS_VERCEL";
 const PROCESSED_LABEL = "kakeibo-imported";
 
+// Gmailの検索は1回の呼び出しにつき最大件数の制限があるため、ページ単位で処理する。
+// 処理済みのスレッドにはその都度ラベルを付けて検索対象から外れるようにし、
+// 「-label:kakeibo-imported」で常に未処理分だけを先頭(start:0)から取り直す。
+// (startをインクリメントして次ページを取ろうとすると、ラベル付与で母集団が
+//  ずれてしまい一部のメールを取りこぼすため、あえて毎回0から取り直している)
 function importPaymentEmails() {
   const label = getOrCreateLabel_(PROCESSED_LABEL);
   const query =
     "newer_than:7d -label:" +
     PROCESSED_LABEL +
     " (from:no-reply@pay.rakuten.co.jp OR from:smbc-debit@smbc-card.com OR from:statement@vpass.ne.jp)";
-  const threads = GmailApp.search(query, 0, 20);
 
-  threads.forEach((thread) => {
-    thread.getMessages().forEach((message) => {
-      const from = message.getFrom();
-      const body = message.getPlainBody();
-      let parsed = null;
+  const PAGE_SIZE = 100;
+  const MAX_PAGES = 20; // 安全のための上限(最大2000スレッドまで処理)
 
-      if (from.indexOf("pay.rakuten.co.jp") !== -1) {
-        parsed = parseRakutenPay_(body);
-      } else if (from.indexOf("smbc-debit@smbc-card.com") !== -1) {
-        parsed = parseSmbc_(body, "デビットカード", "debit");
-      } else if (from.indexOf("statement@vpass.ne.jp") !== -1) {
-        parsed = parseSmbc_(body, "クレジットカード", "credit");
-      }
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const threads = GmailApp.search(query, 0, PAGE_SIZE);
+    if (threads.length === 0) break;
 
-      if (parsed) {
-        sendToKakeibo_(parsed);
-      }
+    threads.forEach((thread) => {
+      thread.getMessages().forEach((message) => {
+        const from = message.getFrom();
+        const body = message.getPlainBody();
+        let parsed = null;
+
+        if (from.indexOf("pay.rakuten.co.jp") !== -1) {
+          parsed = parseRakutenPay_(body);
+        } else if (from.indexOf("smbc-debit@smbc-card.com") !== -1) {
+          parsed = parseSmbc_(body, "デビットカード", "debit");
+        } else if (from.indexOf("statement@vpass.ne.jp") !== -1) {
+          parsed = parseSmbc_(body, "クレジットカード", "credit");
+        }
+
+        if (parsed) {
+          sendToKakeibo_(parsed);
+        }
+      });
+      thread.addLabel(label);
     });
-    thread.addLabel(label);
-  });
+
+    if (threads.length < PAGE_SIZE) break;
+  }
 }
 
 function getOrCreateLabel_(name) {

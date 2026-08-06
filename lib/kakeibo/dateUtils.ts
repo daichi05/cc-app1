@@ -46,3 +46,9 @@ export function daysInMonth(monthKey: string): number {
   const [y, m] = monthKey.split("-").map(Number);
   return new Date(y, m, 0).getDate();
 }
+
+export function shiftMonthKey(monthKey: string, delta: number): string {
+  const [y, m] = monthKey.split("-").map(Number);
+  const date = new Date(y, m - 1 + delta, 1);
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}`;
+}

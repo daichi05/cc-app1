@@ -7,6 +7,7 @@ import {
   dailyCategoryTotalsInMonth,
   dailyTotalsInMonth,
   groupByDateDesc,
+  monthKeyOf,
   monthlySummaries,
   type DailyEntry,
 } from "@/lib/kakeibo/calculations";
@@ -16,6 +17,7 @@ import {
   formatMonthDayWeekdayJP,
   formatMonthLabelJP,
   formatYearMonthLabelJP,
+  shiftMonthKey,
 } from "@/lib/kakeibo/dateUtils";
 import { CATEGORIES, CATEGORY_COLORS } from "@/lib/kakeibo/categories";
 import { PAYMENT_METHOD_LABELS } from "@/lib/kakeibo/constants";
@@ -71,29 +73,31 @@ export default function HistoryTab({
 }: Props) {
   const [mode, setMode] = useState<Mode>("day");
   const [chartMode, setChartMode] = useState<ChartMode>("expense");
+  const [dayMonth, setDayMonth] = useState(() => currentMonthKey());
   const [selected, setSelected] = useState<DailyEntry | null>(null);
   const [expandedMonth, setExpandedMonth] = useState<string | null>(null);
 
   const dailyGroups = useMemo(() => {
     const grouped = groupByDateDesc(expenses, incomes);
-    return Object.entries(grouped).sort(([a], [b]) => (a < b ? 1 : -1));
-  }, [expenses, incomes]);
+    return Object.entries(grouped)
+      .filter(([dateKey]) => monthKeyOf(dateKey) === dayMonth)
+      .sort(([a], [b]) => (a < b ? 1 : -1));
+  }, [expenses, incomes, dayMonth]);
 
   const monthly = useMemo(() => monthlySummaries(expenses, incomes), [expenses, incomes]);
 
   const dailyChart = useMemo(() => {
-    const monthKey = currentMonthKey();
-    const totalDays = daysInMonth(monthKey);
+    const totalDays = daysInMonth(dayMonth);
     const labels = Array.from({ length: totalDays }, (_, i) => (i === 0 || (i + 1) % 5 === 0 ? `${i + 1}日` : ""));
     const fullLabels = Array.from({ length: totalDays }, (_, i) => `${i + 1}日`);
 
     if (chartMode === "expense") {
-      const perDay = dailyCategoryTotalsInMonth(expenses, monthKey, totalDays);
+      const perDay = dailyCategoryTotalsInMonth(expenses, dayMonth, totalDays);
       return { labels, fullLabels, ...categoryBarsAndLegend(perDay) };
     }
-    const { incomePerDay } = dailyTotalsInMonth(expenses, incomes, monthKey, totalDays);
+    const { incomePerDay } = dailyTotalsInMonth(expenses, incomes, dayMonth, totalDays);
     return { labels, fullLabels, ...incomeBarsAndLegend(incomePerDay) };
-  }, [expenses, incomes, chartMode]);
+  }, [expenses, incomes, chartMode, dayMonth]);
 
   const monthlyChart = useMemo(() => {
     const recent = monthly.slice(0, 6).slice().reverse();
@@ -132,9 +136,31 @@ export default function HistoryTab({
     <div className="space-y-4 pb-16">
       {mode === "day" ? (
         <div className="space-y-4">
+          <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-2 py-2 shadow-sm">
+            <button
+              onClick={() => setDayMonth((m) => shiftMonthKey(m, -1))}
+              aria-label="前の月"
+              className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 active:scale-95"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
+                <path fillRule="evenodd" d="M12.79 5.23a.75.75 0 01-.02 1.06L8.832 10l3.938 3.71a.75.75 0 11-1.04 1.08l-4.5-4.25a.75.75 0 010-1.08l4.5-4.25a.75.75 0 011.06.02z" clipRule="evenodd" />
+              </svg>
+            </button>
+            <span className="text-sm font-semibold text-slate-700">{formatYearMonthLabelJP(dayMonth)}</span>
+            <button
+              onClick={() => setDayMonth((m) => shiftMonthKey(m, 1))}
+              aria-label="次の月"
+              className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 active:scale-95"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
+                <path fillRule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clipRule="evenodd" />
+              </svg>
+            </button>
+          </div>
+
           {dailyGroups.length > 0 && (
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <p className="mb-2 text-xs font-semibold text-slate-500">{formatMonthLabelJP(currentMonthKey())}の日別推移</p>
+              <p className="mb-2 text-xs font-semibold text-slate-500">{formatMonthLabelJP(dayMonth)}の日別推移</p>
               {chartModeToggle}
               <BarChart
                 labels={dailyChart.labels}
@@ -147,7 +173,7 @@ export default function HistoryTab({
             </div>
           )}
           {dailyGroups.length === 0 && (
-            <p className="py-10 text-center text-sm text-slate-400">まだ記録がありません</p>
+            <p className="py-10 text-center text-sm text-slate-400">この月の記録はありません</p>
           )}
           {dailyGroups.map(([dateKey, entries]) => (
             <div key={dateKey}>
