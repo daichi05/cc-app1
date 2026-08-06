@@ -1,11 +1,5 @@
 import type { AssetPaymentMethod, PaymentMethod } from "./types";
 
-export const STORAGE_KEYS = {
-  balance: "kakeibo-app:balance",
-  expenses: "kakeibo-app:expenses",
-  incomes: "kakeibo-app:incomes",
-} as const;
-
 /** All payment methods, selectable for expenses. */
 export const PAYMENT_METHODS: PaymentMethod[] = ["cash", "paypay", "suica", "rakutenpay", "debit", "credit"];
 
