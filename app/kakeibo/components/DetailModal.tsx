@@ -12,15 +12,25 @@ type Props = {
   onClose: () => void;
   onUpdateExpense: (id: string, patch: Omit<Expense, "id">) => void;
   onUpdateIncome: (id: string, patch: Omit<Income, "id">) => void;
+  onDeleteExpense: (id: string) => void;
+  onDeleteIncome: (id: string) => void;
 };
 
 function formatYen(amount: number): string {
   return `${amount.toLocaleString("ja-JP")}円`;
 }
 
-export default function DetailModal({ entry, onClose, onUpdateExpense, onUpdateIncome }: Props) {
+export default function DetailModal({
+  entry,
+  onClose,
+  onUpdateExpense,
+  onUpdateIncome,
+  onDeleteExpense,
+  onDeleteIncome,
+}: Props) {
   const { kind, data } = entry;
   const [editing, setEditing] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const [category, setCategory] = useState<Category | null>(kind === "expense" ? data.category : null);
   const [amount, setAmount] = useState(String(data.amount));
@@ -65,6 +75,15 @@ export default function DetailModal({ entry, onClose, onUpdateExpense, onUpdateI
     onClose();
   };
 
+  const handleDelete = () => {
+    if (kind === "expense") {
+      onDeleteExpense(data.id);
+    } else {
+      onDeleteIncome(data.id);
+    }
+    onClose();
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 sm:items-center">
       <div
@@ -74,16 +93,31 @@ export default function DetailModal({ entry, onClose, onUpdateExpense, onUpdateI
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-bold text-slate-800">
-            {editing ? "編集" : kind === "expense" ? "支出の詳細" : "収入の詳細"}
+            {confirmingDelete ? "削除の確認" : editing ? "編集" : kind === "expense" ? "支出の詳細" : "収入の詳細"}
           </h2>
           <div className="flex items-center gap-1">
-            {!editing && (
-              <button
-                onClick={() => setEditing(true)}
-                className="rounded-lg px-2.5 py-1 text-sm font-medium text-emerald-600 transition hover:bg-emerald-50"
-              >
-                編集
-              </button>
+            {!editing && !confirmingDelete && (
+              <>
+                <button
+                  onClick={() => setConfirmingDelete(true)}
+                  aria-label="削除"
+                  className="rounded-lg p-1.5 text-rose-400 transition hover:bg-rose-50 hover:text-rose-600"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5">
+                    <path
+                      fillRule="evenodd"
+                      d="M8.75 1A2.75 2.75 0 006 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 10.23 1.482l.149-.022.841 10.518A2.75 2.75 0 007.596 19h4.807a2.75 2.75 0 002.742-2.53l.841-10.52.149.023a.75.75 0 00.23-1.482A41.03 41.03 0 0014 4.193V3.75A2.75 2.75 0 0011.25 1h-2.5zM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4zM8.58 7.72a.75.75 0 00-1.5.06l.3 7.5a.75.75 0 101.5-.06l-.3-7.5zm4.34.06a.75.75 0 10-1.5-.06l-.3 7.5a.75.75 0 101.5.06l.3-7.5z"
+                      clipRule="evenodd"
+                    />
+                  </svg>
+                </button>
+                <button
+                  onClick={() => setEditing(true)}
+                  className="rounded-lg px-2.5 py-1 text-sm font-medium text-emerald-600 transition hover:bg-emerald-50"
+                >
+                  編集
+                </button>
+              </>
             )}
             <button
               onClick={onClose}
@@ -97,7 +131,27 @@ export default function DetailModal({ entry, onClose, onUpdateExpense, onUpdateI
           </div>
         </div>
 
-        {!editing ? (
+        {confirmingDelete ? (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600">
+              {formatMonthDayWeekdayJP(data.date)}・{formatYen(data.amount)}の記録を削除します。この操作は元に戻せません。
+            </p>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setConfirmingDelete(false)}
+                className="flex-1 rounded-xl border border-slate-200 py-3 text-sm font-bold text-slate-600 transition active:scale-[0.98]"
+              >
+                キャンセル
+              </button>
+              <button
+                onClick={handleDelete}
+                className="flex-1 rounded-xl bg-rose-500 py-3 text-sm font-bold text-white shadow-sm transition active:scale-[0.98]"
+              >
+                削除する
+              </button>
+            </div>
+          </div>
+        ) : !editing ? (
           <div className="space-y-3">
             <p className="text-2xl font-bold text-slate-800">
               {kind === "expense" ? "-" : "+"}

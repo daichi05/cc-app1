@@ -71,6 +71,20 @@ export default function KakeiboApp() {
     adjustBalance(patch.paymentMethod, patch.amount);
   };
 
+  const deleteExpense = (id: string) => {
+    const old = expenses.find((e) => e.id === id);
+    if (!old) return;
+    setExpenses((prev) => prev.filter((e) => e.id !== id));
+    if (old.paymentMethod !== "credit") adjustBalance(old.paymentMethod, old.amount);
+  };
+
+  const deleteIncome = (id: string) => {
+    const old = incomes.find((i) => i.id === id);
+    if (!old) return;
+    setIncomes((prev) => prev.filter((i) => i.id !== id));
+    adjustBalance(old.paymentMethod, -old.amount);
+  };
+
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-gradient-to-b from-emerald-50 via-white to-white">
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200/70 bg-white/90 px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] backdrop-blur">
@@ -95,6 +109,8 @@ export default function KakeiboApp() {
             onUpdate={updateBalanceField}
             onUpdateExpense={updateExpense}
             onUpdateIncome={updateIncome}
+            onDeleteExpense={deleteExpense}
+            onDeleteIncome={deleteIncome}
           />
         )}
         {tab === "input" && <ExpenseInputTab onAddExpense={addExpense} onAddIncome={addIncome} />}
@@ -104,6 +120,8 @@ export default function KakeiboApp() {
             incomes={incomes}
             onUpdateExpense={updateExpense}
             onUpdateIncome={updateIncome}
+            onDeleteExpense={deleteExpense}
+            onDeleteIncome={deleteIncome}
           />
         )}
       </main>

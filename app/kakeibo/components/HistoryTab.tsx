@@ -27,6 +27,8 @@ type Props = {
   incomes: Income[];
   onUpdateExpense: (id: string, patch: Omit<Expense, "id">) => void;
   onUpdateIncome: (id: string, patch: Omit<Income, "id">) => void;
+  onDeleteExpense: (id: string) => void;
+  onDeleteIncome: (id: string) => void;
 };
 
 type Mode = "day" | "month";
@@ -59,7 +61,14 @@ function incomeBarsAndLegend(values: number[]): { bars: StackSegment[][]; legend
   };
 }
 
-export default function HistoryTab({ expenses, incomes, onUpdateExpense, onUpdateIncome }: Props) {
+export default function HistoryTab({
+  expenses,
+  incomes,
+  onUpdateExpense,
+  onUpdateIncome,
+  onDeleteExpense,
+  onDeleteIncome,
+}: Props) {
   const [mode, setMode] = useState<Mode>("day");
   const [chartMode, setChartMode] = useState<ChartMode>("expense");
   const [selected, setSelected] = useState<DailyEntry | null>(null);
@@ -257,6 +266,8 @@ export default function HistoryTab({ expenses, incomes, onUpdateExpense, onUpdat
           onClose={() => setSelected(null)}
           onUpdateExpense={onUpdateExpense}
           onUpdateIncome={onUpdateIncome}
+          onDeleteExpense={onDeleteExpense}
+          onDeleteIncome={onDeleteIncome}
         />
       )}
     </div>

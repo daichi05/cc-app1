@@ -13,6 +13,8 @@ type Props = {
   onUpdate: (method: AssetPaymentMethod, amount: number) => void;
   onUpdateExpense: (id: string, patch: Omit<Expense, "id">) => void;
   onUpdateIncome: (id: string, patch: Omit<Income, "id">) => void;
+  onDeleteExpense: (id: string) => void;
+  onDeleteIncome: (id: string) => void;
 };
 
 const CAPTIONS: Partial<Record<AssetPaymentMethod, string>> = {
@@ -23,7 +25,15 @@ function formatYen(amount: number): string {
   return `${amount.toLocaleString("ja-JP")}円`;
 }
 
-export default function BalanceTab({ balance, expenses, onUpdate, onUpdateExpense, onUpdateIncome }: Props) {
+export default function BalanceTab({
+  balance,
+  expenses,
+  onUpdate,
+  onUpdateExpense,
+  onUpdateIncome,
+  onDeleteExpense,
+  onDeleteIncome,
+}: Props) {
   const [editing, setEditing] = useState<AssetPaymentMethod | null>(null);
   const [draft, setDraft] = useState("");
   const [selectedCreditExpense, setSelectedCreditExpense] = useState<DailyEntry | null>(null);
@@ -121,6 +131,8 @@ export default function BalanceTab({ balance, expenses, onUpdate, onUpdateExpens
           onClose={() => setSelectedCreditExpense(null)}
           onUpdateExpense={onUpdateExpense}
           onUpdateIncome={onUpdateIncome}
+          onDeleteExpense={onDeleteExpense}
+          onDeleteIncome={onDeleteIncome}
         />
       )}
     </div>
