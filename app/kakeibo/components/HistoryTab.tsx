@@ -46,7 +46,7 @@ function formatAxisYen(amount: number): string {
 function categoryBarsAndLegend(perPeriod: Record<string, number>[]): { bars: StackSegment[][]; legend: LegendItem[] } {
   const presentCategories = CATEGORIES.filter((c) => perPeriod.some((d) => (d[c] ?? 0) > 0));
   const bars = perPeriod.map((d) =>
-    presentCategories.map((c) => ({ key: c, color: CATEGORY_COLORS[c], value: d[c] ?? 0 }))
+    presentCategories.map((c) => ({ key: c, label: c, color: CATEGORY_COLORS[c], value: d[c] ?? 0 }))
   );
   const legend = presentCategories.map((c) => ({ key: c, label: c, color: CATEGORY_COLORS[c] }));
   return { bars, legend };
@@ -54,7 +54,7 @@ function categoryBarsAndLegend(perPeriod: Record<string, number>[]): { bars: Sta
 
 function incomeBarsAndLegend(values: number[]): { bars: StackSegment[][]; legend: LegendItem[] } {
   return {
-    bars: values.map((v) => [{ key: "income", color: INCOME_COLOR, value: v }]),
+    bars: values.map((v) => [{ key: "income", label: "収入", color: INCOME_COLOR, value: v }]),
     legend: [{ key: "income", label: "収入", color: INCOME_COLOR }],
   };
 }
@@ -76,24 +76,26 @@ export default function HistoryTab({ expenses, incomes, onUpdateExpense, onUpdat
     const monthKey = currentMonthKey();
     const totalDays = daysInMonth(monthKey);
     const labels = Array.from({ length: totalDays }, (_, i) => (i === 0 || (i + 1) % 5 === 0 ? `${i + 1}日` : ""));
+    const fullLabels = Array.from({ length: totalDays }, (_, i) => `${i + 1}日`);
 
     if (chartMode === "expense") {
       const perDay = dailyCategoryTotalsInMonth(expenses, monthKey, totalDays);
-      return { labels, ...categoryBarsAndLegend(perDay) };
+      return { labels, fullLabels, ...categoryBarsAndLegend(perDay) };
     }
     const { incomePerDay } = dailyTotalsInMonth(expenses, incomes, monthKey, totalDays);
-    return { labels, ...incomeBarsAndLegend(incomePerDay) };
+    return { labels, fullLabels, ...incomeBarsAndLegend(incomePerDay) };
   }, [expenses, incomes, chartMode]);
 
   const monthlyChart = useMemo(() => {
     const recent = monthly.slice(0, 6).slice().reverse();
     const labels = recent.map((m) => formatMonthLabelJP(m.monthKey));
+    const fullLabels = recent.map((m) => formatYearMonthLabelJP(m.monthKey));
 
     if (chartMode === "expense") {
       const perMonth = categoryTotalsForMonths(expenses, recent.map((m) => m.monthKey));
-      return { labels, ...categoryBarsAndLegend(perMonth) };
+      return { labels, fullLabels, ...categoryBarsAndLegend(perMonth) };
     }
-    return { labels, ...incomeBarsAndLegend(recent.map((m) => m.incomeTotal)) };
+    return { labels, fullLabels, ...incomeBarsAndLegend(recent.map((m) => m.incomeTotal)) };
   }, [monthly, expenses, chartMode]);
 
   const chartModeToggle = (
@@ -127,9 +129,11 @@ export default function HistoryTab({ expenses, incomes, onUpdateExpense, onUpdat
               {chartModeToggle}
               <BarChart
                 labels={dailyChart.labels}
+                fullLabels={dailyChart.fullLabels}
                 bars={dailyChart.bars}
                 legend={dailyChart.legend}
                 formatAxisValue={formatAxisYen}
+                formatValue={formatYen}
               />
             </div>
           )}
@@ -182,9 +186,11 @@ export default function HistoryTab({ expenses, incomes, onUpdateExpense, onUpdat
               {chartModeToggle}
               <BarChart
                 labels={monthlyChart.labels}
+                fullLabels={monthlyChart.fullLabels}
                 bars={monthlyChart.bars}
                 legend={monthlyChart.legend}
                 formatAxisValue={formatAxisYen}
+                formatValue={formatYen}
               />
             </div>
           )}
