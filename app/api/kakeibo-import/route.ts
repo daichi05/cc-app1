@@ -40,6 +40,22 @@ export async function POST(request: NextRequest) {
 
   const supabase = createClient(supabaseUrl, serviceRoleKey);
 
+  // Gmail側のラベル管理だけに頼ると、ラベルの不整合(誤って処理済みになった/
+  // 外れてしまった等)で再取込み時に重複登録される恐れがあるため、同じ内容の
+  // 支出がすでに存在する場合はここで弾く(何度re-runしても安全にするため)。
+  let duplicateQuery = supabase
+    .from("expenses")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("date", date)
+    .eq("amount", amount)
+    .eq("payment_method", paymentMethod);
+  duplicateQuery = memo ? duplicateQuery.eq("memo", memo) : duplicateQuery.is("memo", null);
+  const { data: existing } = await duplicateQuery.maybeSingle();
+  if (existing) {
+    return NextResponse.json({ ok: true, skipped: "duplicate" });
+  }
+
   const { error: insertError } = await supabase.from("expenses").insert({
     id: crypto.randomUUID(),
     user_id: userId,
