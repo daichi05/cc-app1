@@ -102,12 +102,30 @@ function parseRakutenPay_(body) {
 }
 
 // 三井住友カード系(デビット/クレジット)の「カードご利用のお知らせ」メールを解析
-// (実際のメール本文で動作確認済み: 「利用日：」「利用先：」「利用金額：...円」という書式。
-//  先頭の記号(◇など)は環境によって変わりうるため、記号自体はマッチ対象にしない)
+// 2つの書式に対応する:
+// (A) Oliveフレキシブルペイ/デビット通知(実メールで動作確認済み):
+//     「◇利用日  ：2026/08/07 21:19:08」「◇利用先　：LAWSON」「◇利用金額：1,081円」
+//     先頭の記号(◇など)は環境によって変わりうるため、記号自体はマッチ対象にしない
+// (B) 三井住友カードマスター(NL)本体からの通知(実メールで動作確認済み。(A)と違い
+//     「利用先：」「利用金額：」の行がなく、日時の次の行に「店舗名<タブ>金額円」と並ぶ):
+//     「ご利用日時：2026/08/08 18:38」
+//     「ＡＭＡＺＯＮ．ＣＯ．ＪＰ（買物）　980円」
 function parseSmbc_(body, memoLabel, paymentMethod) {
-  const shopMatch = body.match(/利用先\s*[:：]\s*([^\n]+)/);
-  const amountMatch = body.match(/利用金額\s*[:：]\s*([\d,]+)\s*円/);
-  const dateMatch = body.match(/利用日\s*[:：]\s*(\d{4})\/(\d{2})\/(\d{2})/);
+  let dateMatch = body.match(/利用日\s*[:：]\s*(\d{4})\/(\d{2})\/(\d{2})/);
+  let shopMatch = body.match(/利用先\s*[:：]\s*([^\n]+)/);
+  let amountMatch = body.match(/利用金額\s*[:：]\s*([\d,]+)\s*円/);
+
+  if (!dateMatch || !amountMatch) {
+    const altMatch = body.match(
+      /ご利用日時\s*[:：]\s*(\d{4})\/(\d{2})\/(\d{2})[^\n]*\n([^\n]+?)[\t 　]+([\d,]+)\s*円/
+    );
+    if (altMatch) {
+      dateMatch = [altMatch[0], altMatch[1], altMatch[2], altMatch[3]];
+      shopMatch = [altMatch[0], altMatch[4]];
+      amountMatch = [altMatch[0], altMatch[5]];
+    }
+  }
+
   if (!amountMatch || !dateMatch) return null;
 
   return {
