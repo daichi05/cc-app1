@@ -9,22 +9,27 @@
 const KAKEIBO_IMPORT_URL = "https://YOUR-DOMAIN.vercel.app/api/kakeibo-import";
 const KAKEIBO_IMPORT_SECRET = "REPLACE_WITH_THE_SAME_SECRET_AS_VERCEL";
 const PROCESSED_LABEL = "kakeibo-imported";
-// 解析またはAPI送信に失敗したメールに付けるラベル。ここが付いたものは自動では
-// 再試行しない(同じ内容なので再実行しても同じ結果になるため)。Gmailでこの
-// ラベルを検索すれば、どのメールが取り込めていないか確認できる。
+// 解析またはAPI送信に失敗したメールに付ける、あくまで目印用のラベル。
+// 検索の除外条件には使わない。Gmailは同じ件名の自動通知メールを1つの
+// スレッドにまとめるため、スレッド単位で検索から除外すると、1通だけ解析に
+// 失敗しただけで、その後同じスレッドに届く別の日の正常なメールまで
+// 永久にスキップされてしまう不具合があったため(実際にこれが原因で
+// ある日以降の取り込みが止まっていた)。除外は下記の「送信済みメッセージID」
+// 方式に一本化し、このラベルは「どれが手動確認・手動入力が必要か」を
+// Gmail上で見つけるための目印としてのみ使う。
 const FAILED_LABEL = "kakeibo-needs-review";
 
+// 送信済み(=家計簿への送信に成功した)メッセージIDの集合をここに保存し、
+// 「このメッセージはもう送った」の判定に使う。検索対象は常に直近7日分
+// (newer_than:7d)なので、7日より古いIDは毎回自動的に対象から外れ、
+// 保存内容もそのタイミングで作り直すため肥大化しない。
+const HANDLED_IDS_PROPERTY = "KAKEIBO_HANDLED_MESSAGE_IDS";
+
 // Gmailの検索は1回の呼び出しにつき最大件数の制限があるため、ページ単位で処理する。
-// 処理済み・失敗のスレッドにはその都度ラベルを付けて検索対象から外れるようにし、
-// 「-label:...」で常に未処理分だけを先頭(start:0)から取り直す。
-// (startをインクリメントして次ページを取ろうとすると、ラベル付与で母集団が
-//  ずれてしまい一部のメールを取りこぼすため、あえて毎回0から取り直している)
-//
 // Googleアカウント個人利用の場合、Apps Scriptは1回の実行につき約6分で
 // 強制終了される。大量のメールを一度に取り込む場合は間に合わないことがあるため、
 // 5分を目安に自主的に安全停止する(強制終了による中途半端な状態を避けるため)。
-// 未処理分は次回の実行(手動 or 定期トリガー)で続きから処理されるので、
-// 大量のバックフィル時は「実行」を数回繰り返せば最終的にすべて取り込まれる。
+// 途中で打ち切った分は次回の実行(手動 or 定期トリガー)で続きから処理される。
 function importPaymentEmails() {
   const startTime = Date.now();
   const TIME_BUDGET_MS = 5 * 60 * 1000;
@@ -32,28 +37,38 @@ function importPaymentEmails() {
   const processedLabel = getOrCreateLabel_(PROCESSED_LABEL);
   const failedLabel = getOrCreateLabel_(FAILED_LABEL);
   const query =
-    "newer_than:7d -label:" +
-    PROCESSED_LABEL +
-    " -label:" +
-    FAILED_LABEL +
-    " (from:no-reply@pay.rakuten.co.jp OR from:smbc-debit@smbc-card.com OR from:statement@vpass.ne.jp)";
+    "newer_than:7d (from:no-reply@pay.rakuten.co.jp OR from:smbc-debit@smbc-card.com OR from:statement@vpass.ne.jp)";
+
+  const previouslyHandled = loadHandledIds_();
+  const nextHandled = {};
 
   const PAGE_SIZE = 100;
   const MAX_PAGES = 20; // 安全のための上限(最大2000スレッドまで処理)
+  let start = 0;
+  let timeUp = false;
 
-  for (let page = 0; page < MAX_PAGES; page++) {
-    if (Date.now() - startTime > TIME_BUDGET_MS) break;
-
-    const threads = GmailApp.search(query, 0, PAGE_SIZE);
+  for (let page = 0; page < MAX_PAGES && !timeUp; page++) {
+    const threads = GmailApp.search(query, start, PAGE_SIZE);
     if (threads.length === 0) break;
+    start += threads.length;
 
     for (let i = 0; i < threads.length; i++) {
-      if (Date.now() - startTime > TIME_BUDGET_MS) break;
+      if (Date.now() - startTime > TIME_BUDGET_MS) {
+        timeUp = true;
+        break;
+      }
 
       const thread = threads[i];
-      let allOk = true;
+      let hasFailure = false;
+      let hasNewSuccess = false;
 
       thread.getMessages().forEach((message) => {
+        const id = message.getId();
+        if (previouslyHandled[id]) {
+          nextHandled[id] = true;
+          return;
+        }
+
         const from = message.getFrom();
         const body = message.getPlainBody();
         let parsed = null;
@@ -66,22 +81,38 @@ function importPaymentEmails() {
           parsed = parseSmbc_(body, "クレジットカード", "credit");
         }
 
-        if (parsed) {
-          if (!sendToKakeibo_(parsed)) allOk = false;
+        if (parsed && sendToKakeibo_(parsed)) {
+          nextHandled[id] = true;
+          hasNewSuccess = true;
         } else {
-          allOk = false;
+          hasFailure = true;
         }
       });
 
-      thread.addLabel(allOk ? processedLabel : failedLabel);
+      if (hasFailure) {
+        thread.addLabel(failedLabel);
+      } else if (hasNewSuccess) {
+        thread.addLabel(processedLabel);
+      }
     }
 
     if (threads.length < PAGE_SIZE) break;
   }
+
+  saveHandledIds_(nextHandled);
 }
 
 function getOrCreateLabel_(name) {
   return GmailApp.getUserLabelByName(name) || GmailApp.createLabel(name);
+}
+
+function loadHandledIds_() {
+  const raw = PropertiesService.getScriptProperties().getProperty(HANDLED_IDS_PROPERTY);
+  return raw ? JSON.parse(raw) : {};
+}
+
+function saveHandledIds_(map) {
+  PropertiesService.getScriptProperties().setProperty(HANDLED_IDS_PROPERTY, JSON.stringify(map));
 }
 
 // 楽天ペイの「楽天ペイお支払い完了のお知らせ」メールを解析
@@ -137,7 +168,7 @@ function parseSmbc_(body, memoLabel, paymentMethod) {
   };
 }
 
-// 成功したら true、失敗したら false を返す(呼び出し元でラベルの出し分けに使う)
+// 成功したら true、失敗したら false を返す(呼び出し元で送信済み判定とラベルの出し分けに使う)
 function sendToKakeibo_(payload) {
   const response = UrlFetchApp.fetch(KAKEIBO_IMPORT_URL, {
     method: "post",
