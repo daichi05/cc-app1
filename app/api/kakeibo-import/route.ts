@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { PAYMENT_METHOD_LABELS } from "@/lib/kakeibo/constants";
+import { PAYMENT_METHOD_LABELS, PAYMENT_METHODS } from "@/lib/kakeibo/constants";
 import type { PaymentMethod } from "@/lib/kakeibo/types";
 
 /**
@@ -24,7 +24,25 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "not configured" }, { status: 501 });
   }
 
-  const body = await request.json();
+  let body: Record<string, unknown>;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ ok: false, error: "invalid json" }, { status: 400 });
+  }
+
+  const supabase = createClient(supabaseUrl, serviceRoleKey);
+
+  // Apps Script の checkKakeiboConnection から呼ばれる接続確認。
+  // 合言葉が正しいこと(ここまで来た時点で確認済み)と、Supabaseに届くことだけを確かめる。
+  if (body.ping) {
+    const { error: pingError } = await supabase.from("expenses").select("id").limit(1);
+    if (pingError) {
+      return NextResponse.json({ ok: false, error: "supabase: " + pingError.message }, { status: 503 });
+    }
+    return NextResponse.json({ ok: true, ping: "pong" });
+  }
+
   const { date, category, amount, paymentMethod, billingDate, memo } = body as {
     date: string;
     category: string;
@@ -37,8 +55,9 @@ export async function POST(request: NextRequest) {
   if (!date || !category || !amount || !paymentMethod) {
     return NextResponse.json({ ok: false, error: "missing fields" }, { status: 400 });
   }
-
-  const supabase = createClient(supabaseUrl, serviceRoleKey);
+  if (!PAYMENT_METHODS.includes(paymentMethod)) {
+    return NextResponse.json({ ok: false, error: "unknown paymentMethod" }, { status: 400 });
+  }
 
   // Gmail側のラベル管理だけに頼ると、ラベルの不整合(誤って処理済みになった/
   // 外れてしまった等)で再取込み時に重複登録される恐れがあるため、同じ内容の
@@ -51,8 +70,13 @@ export async function POST(request: NextRequest) {
     .eq("amount", amount)
     .eq("payment_method", paymentMethod);
   duplicateQuery = memo ? duplicateQuery.eq("memo", memo) : duplicateQuery.is("memo", null);
-  const { data: existing } = await duplicateQuery.maybeSingle();
-  if (existing) {
+  // 同じ内容がすでに2件以上ある場合に maybeSingle() はエラーになり、重複判定が
+  // すり抜けてしまうため、1件だけ取ってきて有無を見る。
+  const { data: existing, error: duplicateError } = await duplicateQuery.limit(1);
+  if (duplicateError) {
+    return NextResponse.json({ ok: false, error: "supabase: " + duplicateError.message }, { status: 503 });
+  }
+  if (existing && existing.length > 0) {
     return NextResponse.json({ ok: true, skipped: "duplicate" });
   }
 
