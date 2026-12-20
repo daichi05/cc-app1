@@ -5,6 +5,7 @@
 drop table if exists expenses cascade;
 drop table if exists incomes cascade;
 drop table if exists balances cascade;
+drop table if exists category_rules cascade;
 
 create table balances (
   user_id uuid primary key references auth.users(id) on delete cascade,
@@ -25,6 +26,7 @@ create table expenses (
   billing_date date,
   receipt_image text,
   memo text,
+  needs_review boolean not null default false,
   created_at timestamptz not null default now()
 );
 
@@ -38,10 +40,20 @@ create table incomes (
   created_at timestamptz not null default now()
 );
 
+create table category_rules (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  keyword text not null,
+  category text not null,
+  created_at timestamptz not null default now(),
+  primary key (user_id, keyword)
+);
+
 alter table balances enable row level security;
 alter table expenses enable row level security;
 alter table incomes enable row level security;
+alter table category_rules enable row level security;
 
 create policy "own balance" on balances for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 create policy "own expenses" on expenses for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "own category rules" on category_rules for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 create policy "own incomes" on incomes for all using (auth.uid() = user_id) with check (auth.uid() = user_id);

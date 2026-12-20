@@ -16,8 +16,10 @@ import {
   updateExpenseRow,
   updateIncomeRow,
   upsertBalance,
+  upsertCategoryRule,
 } from "@/lib/kakeibo/supabaseData";
-import type { AssetPaymentMethod, Balance, Expense, Income } from "@/lib/kakeibo/types";
+import type { AssetPaymentMethod, Balance, Category, Expense, Income } from "@/lib/kakeibo/types";
+import { ruleKeywordFor, ruleMatches, type CategoryRule } from "@/lib/kakeibo/autoCategory";
 import { syncExpenseToSheet, syncIncomeToSheet } from "@/lib/kakeibo/sheetSync";
 import BottomNav from "./BottomNav";
 import HomeTab from "./HomeTab";
@@ -133,6 +135,34 @@ export default function KakeiboApp() {
     applyBalanceDeltas(deltas);
   };
 
+  // 確認待ちの支出のカテゴリを確定する。金額や支払い方法は変わらないので残高は触らない。
+  // remember のときは「このお店は次からこのカテゴリ」のルールを保存し、
+  // 今確認待ちに並んでいる同じお店の支出もまとめて確定する。
+  const confirmCategory = (id: string, category: Category, remember: boolean) => {
+    if (!userId) return;
+    const target = expenses.find((e) => e.id === id);
+    if (!target) return;
+
+    const keyword = remember ? ruleKeywordFor(target.memo) : null;
+    const toConfirm = expenses.filter(
+      (e) => e.id === id || (keyword !== null && e.needsReview && ruleMatches(keyword, e.memo))
+    );
+
+    const confirmedIds = new Set(toConfirm.map((e) => e.id));
+    setExpenses((prev) =>
+      prev.map((e) => (confirmedIds.has(e.id) ? { ...e, category, needsReview: false } : e))
+    );
+    for (const e of toConfirm) {
+      const { id: expenseId, ...rest } = e;
+      void updateExpenseRow(supabase, userId, expenseId, { ...rest, category, needsReview: false });
+    }
+
+    if (keyword) {
+      const rule: CategoryRule = { keyword, category };
+      void upsertCategoryRule(supabase, userId, rule);
+    }
+  };
+
   const updateIncome = (id: string, patch: Omit<Income, "id">) => {
     if (!userId) return;
     const old = incomes.find((i) => i.id === id);
@@ -214,7 +244,9 @@ export default function KakeiboApp() {
       </header>
 
       <main className="flex-1 overflow-y-auto px-4 pb-24 pt-4">
-        {tab === "home" && <HomeTab balance={balance} incomes={incomes} expenses={expenses} />}
+        {tab === "home" && (
+          <HomeTab balance={balance} incomes={incomes} expenses={expenses} onConfirmCategory={confirmCategory} />
+        )}
         {tab === "balance" && (
           <BalanceTab
             balance={balance}

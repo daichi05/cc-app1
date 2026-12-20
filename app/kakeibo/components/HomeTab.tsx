@@ -1,4 +1,5 @@
-import type { Balance, Expense, Income } from "@/lib/kakeibo/types";
+import type { Balance, Category, Expense, Income } from "@/lib/kakeibo/types";
+import ReviewCard from "./ReviewCard";
 import {
   expensesUpToDate,
   incomesInMonth,
@@ -11,13 +12,15 @@ type Props = {
   balance: Balance;
   expenses: Expense[];
   incomes: Income[];
+  onConfirmCategory: (id: string, category: Category, remember: boolean) => void;
 };
 
 function formatYen(amount: number): string {
   return `${amount.toLocaleString("ja-JP")}円`;
 }
 
-export default function HomeTab({ balance, expenses, incomes }: Props) {
+export default function HomeTab({ balance, expenses, incomes, onConfirmCategory }: Props) {
+  const pending = expenses.filter((e) => e.needsReview);
   const monthKey = currentMonthKey();
   const today = todayKey();
   const monthIncome = sumAmount(incomesInMonth(incomes, monthKey));
@@ -26,6 +29,8 @@ export default function HomeTab({ balance, expenses, incomes }: Props) {
   return (
     <div className="space-y-4">
       <p className="text-sm font-semibold text-slate-500">{formatMonthLabelJP(monthKey)}</p>
+
+      <ReviewCard pending={pending} onConfirm={onConfirmCategory} />
 
       <div className="rounded-2xl bg-emerald-600 p-5 text-white shadow-sm">
         <p className="text-xs font-medium text-emerald-100">総残高</p>

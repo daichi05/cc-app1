@@ -23,6 +23,7 @@ export interface Expense {
   billingDate?: string; // クレジットカードの引き落とし予定日 (YYYY-MM-DD)
   receiptImage?: string; // base64 data URL
   memo?: string;
+  needsReview?: boolean; // 自動で入った支出のうち、カテゴリを確認してほしいもの
 }
 
 export interface Balance {

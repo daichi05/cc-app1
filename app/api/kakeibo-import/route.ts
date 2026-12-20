@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { PAYMENT_METHOD_LABELS, PAYMENT_METHODS } from "@/lib/kakeibo/constants";
-import type { PaymentMethod } from "@/lib/kakeibo/types";
+import type { Category, PaymentMethod } from "@/lib/kakeibo/types";
+import { CATEGORIES } from "@/lib/kakeibo/categories";
+import { guessCategory, type CategoryRule } from "@/lib/kakeibo/autoCategory";
+import { isMissingSchemaError } from "@/lib/kakeibo/supabaseData";
 
 /**
  * External insert endpoint for the Gmail-parsing automation. Secured by a
@@ -43,16 +46,16 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, ping: "pong" });
   }
 
-  const { date, category, amount, paymentMethod, billingDate, memo } = body as {
+  const { date, category: requestedCategory, amount, paymentMethod, billingDate, memo } = body as {
     date: string;
-    category: string;
+    category?: string;
     amount: number;
     paymentMethod: PaymentMethod;
     billingDate?: string;
     memo?: string;
   };
 
-  if (!date || !category || !amount || !paymentMethod) {
+  if (!date || !amount || !paymentMethod) {
     return NextResponse.json({ ok: false, error: "missing fields" }, { status: 400 });
   }
   if (!PAYMENT_METHODS.includes(paymentMethod)) {
@@ -80,7 +83,21 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, skipped: "duplicate" });
   }
 
-  const { error: insertError } = await supabase.from("expenses").insert({
+  // Gmail取り込みのスクリプトはカテゴリが分からないので常に「その他」を送ってくる。
+  // その場合(またはカテゴリなし)は、お店の名前から推測し、決めきれないものは「確認待ち」にする。
+  // 「その他」以外がはっきり指定されたとき(将来のiPhoneショートカット等)はそれをそのまま使う。
+  let category: Category;
+  let needsReview: boolean;
+  if (requestedCategory && requestedCategory !== "その他" && CATEGORIES.includes(requestedCategory as Category)) {
+    category = requestedCategory as Category;
+    needsReview = false;
+  } else {
+    const guess = guessCategory(memo, await loadCategoryRules(supabase, userId));
+    category = guess.category;
+    needsReview = !guess.confident;
+  }
+
+  const row = {
     id: crypto.randomUUID(),
     user_id: userId,
     date,
@@ -89,7 +106,12 @@ export async function POST(request: NextRequest) {
     payment_method: paymentMethod,
     billing_date: billingDate ?? null,
     memo: memo ?? null,
-  });
+  };
+  let { error: insertError } = await supabase.from("expenses").insert({ ...row, needs_review: needsReview });
+  if (insertError && isMissingSchemaError(insertError)) {
+    // 追加のSQL(needs_review列)をまだ実行していないときは、以前と同じ形で入れる
+    ({ error: insertError } = await supabase.from("expenses").insert(row));
+  }
   if (insertError) {
     return NextResponse.json({ ok: false, error: insertError.message }, { status: 500 });
   }
@@ -133,5 +155,15 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, category, needsReview });
+}
+
+async function loadCategoryRules(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<CategoryRule[]> {
+  const { data, error } = await supabase.from("category_rules").select("keyword, category").eq("user_id", userId);
+  // ルールの表がまだ無い・読めないときは、組み込みのルールだけで推測する
+  if (error || !data) return [];
+  return data as CategoryRule[];
 }

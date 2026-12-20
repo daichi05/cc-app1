@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AssetPaymentMethod, Balance, Category, Expense, Income, PaymentMethod } from "./types";
+import type { CategoryRule } from "./autoCategory";
 
 type ExpenseRow = {
   id: string;
@@ -10,6 +11,7 @@ type ExpenseRow = {
   billing_date: string | null;
   receipt_image: string | null;
   memo: string | null;
+  needs_review?: boolean | null;
 };
 
 type IncomeRow = {
@@ -40,6 +42,7 @@ function toExpense(row: ExpenseRow): Expense {
     billingDate: row.billing_date ?? undefined,
     receiptImage: row.receipt_image ?? undefined,
     memo: row.memo ?? undefined,
+    needsReview: row.needs_review === true,
   };
 }
 
@@ -67,14 +70,39 @@ export async function fetchBalance(supabase: SupabaseClient, userId: string): Pr
   return data as BalanceRow;
 }
 
+const EXPENSE_COLUMNS = "id, date, category, amount, payment_method, billing_date, receipt_image, memo";
+
+/**
+ * Supabaseに needs_review 列や category_rules 表がまだ無い(追加のSQLを実行する前)ときのエラーかどうか。
+ * その場合は以前と同じ動きに戻して、アプリが止まらないようにする。
+ */
+export function isMissingSchemaError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  return (
+    error.code === "42703" || // undefined_column
+    error.code === "42P01" || // undefined_table
+    error.code === "PGRST204" || // column not found in schema cache
+    error.code === "PGRST205" || // table not found in schema cache
+    /needs_review|category_rules/.test(error.message ?? "")
+  );
+}
+
 export async function fetchExpenses(supabase: SupabaseClient, userId: string): Promise<Expense[]> {
+  const withReview = await supabase
+    .from("expenses")
+    .select(EXPENSE_COLUMNS + ", needs_review")
+    .eq("user_id", userId)
+    .order("date", { ascending: false });
+  if (!withReview.error) return (withReview.data as unknown as ExpenseRow[]).map(toExpense);
+  if (!isMissingSchemaError(withReview.error)) throw withReview.error;
+
   const { data, error } = await supabase
     .from("expenses")
-    .select("id, date, category, amount, payment_method, billing_date, receipt_image, memo")
+    .select(EXPENSE_COLUMNS)
     .eq("user_id", userId)
     .order("date", { ascending: false });
   if (error) throw error;
-  return (data as ExpenseRow[]).map(toExpense);
+  return (data as unknown as ExpenseRow[]).map(toExpense);
 }
 
 export async function fetchIncomes(supabase: SupabaseClient, userId: string): Promise<Income[]> {
@@ -120,20 +148,26 @@ export async function updateExpenseRow(
   id: string,
   patch: Omit<Expense, "id">
 ): Promise<void> {
+  const fields = {
+    date: patch.date,
+    category: patch.category,
+    amount: patch.amount,
+    payment_method: patch.paymentMethod,
+    billing_date: patch.billingDate ?? null,
+    receipt_image: patch.receiptImage ?? null,
+    memo: patch.memo ?? null,
+  };
+  // 編集した支出は「確認済み」とみなす
   const { error } = await supabase
     .from("expenses")
-    .update({
-      date: patch.date,
-      category: patch.category,
-      amount: patch.amount,
-      payment_method: patch.paymentMethod,
-      billing_date: patch.billingDate ?? null,
-      receipt_image: patch.receiptImage ?? null,
-      memo: patch.memo ?? null,
-    })
+    .update({ ...fields, needs_review: patch.needsReview === true })
     .eq("id", id)
     .eq("user_id", userId);
-  if (error) throw error;
+  if (!error) return;
+  if (!isMissingSchemaError(error)) throw error;
+
+  const retry = await supabase.from("expenses").update(fields).eq("id", id).eq("user_id", userId);
+  if (retry.error) throw retry.error;
 }
 
 export async function updateIncomeRow(
@@ -168,4 +202,11 @@ export async function deleteIncomeRow(supabase: SupabaseClient, userId: string, 
 export async function upsertBalance(supabase: SupabaseClient, userId: string, balance: Balance): Promise<void> {
   const { error } = await supabase.from("balances").upsert({ user_id: userId, ...balance });
   if (error) throw error;
+}
+
+export async function upsertCategoryRule(supabase: SupabaseClient, userId: string, rule: CategoryRule): Promise<void> {
+  const { error } = await supabase
+    .from("category_rules")
+    .upsert({ user_id: userId, keyword: rule.keyword, category: rule.category });
+  if (error && !isMissingSchemaError(error)) throw error;
 }
