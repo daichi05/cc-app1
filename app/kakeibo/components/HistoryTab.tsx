@@ -133,7 +133,7 @@ export default function HistoryTab({
   );
 
   return (
-    <div className="space-y-4 pb-16">
+    <div className="space-y-4 pb-[calc(env(safe-area-inset-bottom)+5rem)]">
       {mode === "day" ? (
         <div className="space-y-4">
           <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-2 py-2 shadow-sm">
@@ -265,20 +265,22 @@ export default function HistoryTab({
         </div>
       )}
 
-      <div className="fixed inset-x-0 bottom-16 z-10 mx-auto flex w-full max-w-md justify-center px-4">
-        <div className="flex gap-1 rounded-xl border border-slate-200 bg-white/95 p-1 shadow-md backdrop-blur">
+      <div className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.25rem)] z-30 mx-auto flex w-full max-w-md justify-center px-4">
+        <div className="flex gap-1 rounded-2xl border border-slate-300 bg-white p-1 shadow-lg shadow-slate-900/10">
           <button
             onClick={() => setMode("day")}
-            className={`rounded-lg px-8 py-1.5 text-sm font-medium transition ${
-              mode === "day" ? "bg-emerald-600 text-white" : "text-slate-500"
+            aria-pressed={mode === "day"}
+            className={`min-w-[5.5rem] rounded-xl px-6 py-2 text-base font-bold transition ${
+              mode === "day" ? "bg-emerald-600 text-white shadow-sm" : "text-slate-700 hover:bg-slate-100"
             }`}
           >
             日
           </button>
           <button
             onClick={() => setMode("month")}
-            className={`rounded-lg px-8 py-1.5 text-sm font-medium transition ${
-              mode === "month" ? "bg-emerald-600 text-white" : "text-slate-500"
+            aria-pressed={mode === "month"}
+            className={`min-w-[5.5rem] rounded-xl px-6 py-2 text-base font-bold transition ${
+              mode === "month" ? "bg-emerald-600 text-white shadow-sm" : "text-slate-700 hover:bg-slate-100"
             }`}
           >
             月
