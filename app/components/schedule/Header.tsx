@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import {
   addDays,
   formatFullDateJP,
@@ -50,19 +49,6 @@ export default function Header({
       <div className="flex items-center justify-between">
         <h1 className="text-base font-bold tracking-tight text-slate-800">マイスケジュール</h1>
         <div className="flex items-center gap-1">
-          <Link
-            href="/kakeibo"
-            aria-label="家計簿アプリへ"
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5">
-              <path
-                fillRule="evenodd"
-                d="M2.5 4A1.5 1.5 0 001 5.5V6h18v-.5A1.5 1.5 0 0017.5 4h-15zM19 8.5H1v6A1.5 1.5 0 002.5 16h15a1.5 1.5 0 001.5-1.5v-6zM3 13.25a.75.75 0 01.75-.75h1.5a.75.75 0 010 1.5h-1.5a.75.75 0 01-.75-.75z"
-                clipRule="evenodd"
-              />
-            </svg>
-          </Link>
           <button
             onClick={onOpenTemplate}
             aria-label="基本スケジュールの設定"

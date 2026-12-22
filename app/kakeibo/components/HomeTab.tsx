@@ -38,6 +38,12 @@ export default function HomeTab({ balance, expenses, incomes, onConfirmCategory 
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <p className="text-xs font-medium text-slate-400">預金額(銀行口座)</p>
+        <p className="mt-1 text-xl font-bold text-slate-800">{formatYen(balance.debit)}</p>
+        <p className="mt-1 text-[11px] text-slate-400">「残高」タブのデビットカードの金額を押すと変更できます</p>
+      </div>
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <p className="text-xs font-medium text-slate-400">収入(予定)</p>
         <p className="mt-1 text-xl font-bold text-slate-800">{formatYen(monthIncome)}</p>
       </div>

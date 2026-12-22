@@ -9,12 +9,12 @@ const notoSansJP = Noto_Sans_JP({
 });
 
 export const metadata: Metadata = {
-  title: "マイスケジュール",
-  description: "週・日・月でスケジュールを管理する、iPhoneでも使えるスケジュールアプリ",
+  title: "家計簿",
+  description: "ログインして、自分の預金額と収支を記録するモバイル向け家計簿アプリ",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "マイスケジュール",
+    title: "家計簿",
   },
 };
 
@@ -23,7 +23,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   viewportFit: "cover",
-  themeColor: "#6C5CE7",
+  themeColor: "#059669",
 };
 
 export default function RootLayout({
