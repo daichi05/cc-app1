@@ -103,6 +103,19 @@ export default function KakeiboApp() {
     syncExpenseToSheet(expense);
   };
 
+  // レシートから一度に何件も登録するとき用。残高の書き込みが1回で済むよう、増減をまとめて渡す。
+  const addExpenses = (inputs: Omit<Expense, "id">[]) => {
+    if (!userId || inputs.length === 0) return;
+    const created: Expense[] = inputs.map((input) => ({ ...input, id: crypto.randomUUID() }));
+    setExpenses((prev) => [...created, ...prev]);
+    for (const expense of created) void insertExpense(supabase, userId, expense);
+    const deltas: BalanceDelta[] = created
+      .filter((e) => e.paymentMethod !== "credit")
+      .map((e) => ({ method: e.paymentMethod as AssetPaymentMethod, delta: -e.amount }));
+    if (deltas.length > 0) applyBalanceDeltas(deltas);
+    for (const expense of created) syncExpenseToSheet(expense);
+  };
+
   const addIncome = (input: Omit<Income, "id">) => {
     if (!userId) return;
     const income: Income = { ...input, id: crypto.randomUUID() };
@@ -248,7 +261,7 @@ export default function KakeiboApp() {
             onDeleteIncome={deleteIncome}
           />
         )}
-        {tab === "input" && <ExpenseInputTab onAddExpense={addExpense} onAddIncome={addIncome} />}
+        {tab === "input" && <ExpenseInputTab onAddExpense={addExpense} onAddExpenses={addExpenses} onAddIncome={addIncome} />}
         {tab === "history" && (
           <HistoryTab
             expenses={expenses}

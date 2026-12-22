@@ -5,16 +5,34 @@ import type { Category, Expense, Income, PaymentMethod } from "@/lib/kakeibo/typ
 import { CATEGORIES } from "@/lib/kakeibo/categories";
 import { ASSET_PAYMENT_METHODS, PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from "@/lib/kakeibo/constants";
 import { todayKey } from "@/lib/kakeibo/dateUtils";
-import { fileToCompressedDataUrl } from "@/lib/kakeibo/imageUtils";
+import { fileToCompressedDataUrl, fileToReadableReceipt } from "@/lib/kakeibo/imageUtils";
+import { sanitizeReadResult, toReceiptItems, type ReceiptItem } from "@/lib/kakeibo/receipt";
+import ReceiptScan from "./ReceiptScan";
 
 type Props = {
   onAddExpense: (input: Omit<Expense, "id">) => void;
+  onAddExpenses: (inputs: Omit<Expense, "id">[]) => void;
   onAddIncome: (input: Omit<Income, "id">) => void;
 };
 
 type EntryType = "expense" | "income";
 
-export default function ExpenseInputTab({ onAddExpense, onAddIncome }: Props) {
+type ScanState = {
+  items: ReceiptItem[];
+  store: string | null;
+  date: string | null;
+  tax: number | null;
+  total: number | null;
+  image?: string;
+  notice: string | null;
+};
+
+const READ_ERROR_NOTICES: Record<string, string> = {
+  not_configured: "写真から読み取る準備がまだできていません。下で品目を手で入れて登録できます。",
+  unauthorized: "ログインが切れています。いったんログインし直してください。",
+};
+
+export default function ExpenseInputTab({ onAddExpense, onAddExpenses, onAddIncome }: Props) {
   const [entryType, setEntryType] = useState<EntryType>("expense");
   const [category, setCategory] = useState<Category | null>(null);
   const [amount, setAmount] = useState("");
@@ -26,6 +44,9 @@ export default function ExpenseInputTab({ onAddExpense, onAddIncome }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const scanInputRef = useRef<HTMLInputElement>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scan, setScan] = useState<ScanState | null>(null);
 
   const methodOptions = entryType === "expense" ? PAYMENT_METHODS : ASSET_PAYMENT_METHODS;
 
@@ -56,6 +77,83 @@ export default function ExpenseInputTab({ onAddExpense, onAddIncome }: Props) {
       setError("画像の読み込みに失敗しました");
     }
   };
+
+  // レシートを撮ったら、読み取り用(大きめ)と保存用(小さめ)の2つに縮めて、読み取りを頼む
+  const handleScanFile = async (file: File | null) => {
+    if (scanInputRef.current) scanInputRef.current.value = "";
+    if (!file) return;
+    setScanning(true);
+    setError(null);
+    let image: string | undefined;
+    try {
+      const [readable, small] = await Promise.all([fileToReadableReceipt(file), fileToCompressedDataUrl(file)]);
+      image = small;
+      const res = await fetch("/api/receipt-read", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: readable }),
+      });
+      const json = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; result?: unknown } | null;
+      const result = json?.ok ? sanitizeReadResult(json.result) : null;
+      if (result && result.lines.length > 0) {
+        setScan({
+          items: toReceiptItems(result),
+          store: result.store,
+          date: result.date,
+          tax: result.tax,
+          total: result.total,
+          image,
+          notice: null,
+        });
+      } else {
+        const code = json?.error ?? "";
+        setScan({
+          items: [],
+          store: result?.store ?? null,
+          date: result?.date ?? null,
+          tax: null,
+          total: result?.total ?? null,
+          image,
+          notice:
+            READ_ERROR_NOTICES[code] ??
+            "品目をうまく読み取れませんでした。明るい場所でレシート全体を撮り直すか、下で手で入れてください。",
+        });
+      }
+    } catch {
+      setScan({
+        items: [],
+        store: null,
+        date: null,
+        tax: null,
+        total: null,
+        image,
+        notice: "読み取りに失敗しました。通信状況を確かめて撮り直すか、下で手で入れてください。",
+      });
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  if (scan) {
+    return (
+      <ReceiptScan
+        initialItems={scan.items}
+        initialStore={scan.store}
+        initialDate={scan.date}
+        initialTax={scan.tax}
+        receiptTotal={scan.total}
+        receiptImage={scan.image}
+        notice={scan.notice}
+        onCancel={() => setScan(null)}
+        onConfirm={(inputs) => {
+          onAddExpenses(inputs);
+          setScan(null);
+          setToast(inputs.length > 1 ? `${inputs.length}件の支出を登録しました` : "支出を登録しました");
+          setTimeout(() => setToast(null), 2000);
+        }}
+      />
+    );
+  }
 
   const handleSubmit = () => {
     const numericAmount = Number(amount);
@@ -117,6 +215,27 @@ export default function ExpenseInputTab({ onAddExpense, onAddIncome }: Props) {
           収入
         </button>
       </div>
+
+      {entryType === "expense" && (
+        <div>
+          <input
+            ref={scanInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={(e) => handleScanFile(e.target.files?.[0] ?? null)}
+            className="hidden"
+          />
+          <button
+            onClick={() => scanInputRef.current?.click()}
+            disabled={scanning}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 py-3 text-sm font-bold text-emerald-700 transition active:scale-[0.98] disabled:opacity-60"
+          >
+            {scanning ? "レシートを読み取り中…" : "📷 レシートを撮って読み取る"}
+          </button>
+          <p className="mt-1 text-center text-xs text-slate-400">品目ごとにジャンルを選んでから登録できます</p>
+        </div>
+      )}
 
       {entryType === "expense" && (
         <div>
