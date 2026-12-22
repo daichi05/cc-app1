@@ -248,7 +248,7 @@ export default function KakeiboApp() {
 
       <main className="flex-1 overflow-y-auto px-4 pb-24 pt-4">
         {tab === "home" && (
-          <HomeTab balance={balance} incomes={incomes} expenses={expenses} onConfirmCategory={confirmCategory} />
+          <HomeTab userId={userId} balance={balance} incomes={incomes} expenses={expenses} onConfirmCategory={confirmCategory} />
         )}
         {tab === "balance" && (
           <BalanceTab
