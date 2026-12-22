@@ -30,6 +30,7 @@ type ScanState = {
 const READ_ERROR_NOTICES: Record<string, string> = {
   not_configured: "写真から読み取る準備がまだできていません。下で品目を手で入れて登録できます。",
   unauthorized: "ログインが切れています。いったんログインし直してください。",
+  rate_limited: "無料で読み取れる回数の上限に達しました。少し時間をおいて撮り直すか、下で手で入れてください。",
 };
 
 export default function ExpenseInputTab({ onAddExpense, onAddExpenses, onAddIncome }: Props) {
