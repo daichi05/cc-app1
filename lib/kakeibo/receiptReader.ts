@@ -12,7 +12,10 @@ import { cleanLines, fixTax, pickBetter, totalGap } from "./receiptCheck";
  */
 const DEFAULT_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"];
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
-const TIMEOUT_MS = 45_000;
+// 1回の問い合わせを待つ長さと、全体で待てる長さ(関数の上限 maxDuration=120秒より短く)
+const TIMEOUT_MS = 55_000;
+const TOTAL_BUDGET_MS = 105_000;
+const MIN_CALL_MS = 8_000;
 
 const PROMPT = `これは日本のお店のレシートの写真です。書かれている内容を正確に書き写し、指定の形のJSONだけを返してください。
 
@@ -95,15 +98,29 @@ function parseJson(text: string): unknown {
 type Image = { mediaType: string; base64: string };
 
 // 形の指定(スキーマ)や解像度の指定を受け付けないモデルもあるので、断られたら外して頼み直す
+// 考える量は「少なめ」にして待ち時間を短くする(合計との突き合わせと見直しはこちらでする)
 const CONFIG_VARIANTS = [
+  {
+    responseMimeType: "application/json",
+    responseJsonSchema: RESPONSE_SCHEMA,
+    mediaResolution: "MEDIA_RESOLUTION_HIGH",
+    thinkingConfig: { thinkingLevel: "low" },
+  },
   { responseMimeType: "application/json", responseJsonSchema: RESPONSE_SCHEMA, mediaResolution: "MEDIA_RESOLUTION_HIGH" },
   { responseMimeType: "application/json", responseJsonSchema: RESPONSE_SCHEMA },
   { responseMimeType: "application/json" },
 ];
 
-async function callModel(model: string, apiKey: string, images: Image[], prompt: string, variant: number) {
+async function callModel(
+  model: string,
+  apiKey: string,
+  images: Image[],
+  prompt: string,
+  variant: number,
+  timeoutMs: number
+) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(`${ENDPOINT}/${encodeURIComponent(model)}:generateContent`, {
       method: "POST",
@@ -139,13 +156,16 @@ async function readOnce(
   apiKey: string,
   images: Image[],
   prompt: string,
-  firstVariant: number
+  firstVariant: number,
+  deadline: number
 ): Promise<CallOutcome> {
   let res: Response | null = null;
   let variant = firstVariant;
   try {
     for (; variant < CONFIG_VARIANTS.length; variant++) {
-      res = await callModel(model, apiKey, images, prompt, variant);
+      const left = deadline - Date.now();
+      if (left < MIN_CALL_MS) return { kind: "failed" };
+      res = await callModel(model, apiKey, images, prompt, variant, Math.min(TIMEOUT_MS, left));
       if (res.status !== 400) break;
       const detail = await res.text().catch(() => "");
       console.error(`receipt-read: ${model} variant ${variant} returned 400`, detail.slice(0, 300));
@@ -192,10 +212,12 @@ export async function readReceiptWithGemini(images: Image[]): Promise<ReaderOutc
 
   const models = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : DEFAULT_MODELS;
   const started = Date.now();
+  const deadline = started + TOTAL_BUDGET_MS;
   let rateLimited = false;
 
   for (const model of models) {
-    const first = await readOnce(model, apiKey, images, PROMPT, 0);
+    if (deadline - Date.now() < MIN_CALL_MS) break;
+    const first = await readOnce(model, apiKey, images, PROMPT, 0, deadline);
     if (first.kind === "auth") return { kind: "failed" };
     if (first.kind === "rate_limited") rateLimited = true;
     // 回数制限、モデルが無い・使えない、混雑などのときは次のモデルを試す
@@ -206,7 +228,7 @@ export async function readReceiptWithGemini(images: Image[]): Promise<ReaderOutc
       return { kind: "ok", result: first.result };
     }
 
-    const second = await readOnce(model, apiKey, images, recheckPrompt(first.result, gap), first.variant);
+    const second = await readOnce(model, apiKey, images, recheckPrompt(first.result, gap), first.variant, deadline);
     const result = pickBetter(first.result, second.kind === "ok" ? second.result : null);
     console.log(
       `receipt-read: ${model} gap ${gap} -> ${second.kind === "ok" ? totalGap(second.result) : second.kind}, used ${
