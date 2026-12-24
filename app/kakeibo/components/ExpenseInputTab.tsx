@@ -5,7 +5,7 @@ import type { Category, Expense, Income, PaymentMethod } from "@/lib/kakeibo/typ
 import { CATEGORIES } from "@/lib/kakeibo/categories";
 import { ASSET_PAYMENT_METHODS, PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from "@/lib/kakeibo/constants";
 import { todayKey } from "@/lib/kakeibo/dateUtils";
-import { fileToCompressedDataUrl, fileToReadableReceipt } from "@/lib/kakeibo/imageUtils";
+import { fileToCompressedDataUrl, prepareReceiptForReading } from "@/lib/kakeibo/imageUtils";
 import { sanitizeReadResult, toReceiptItems, type ReceiptItem } from "@/lib/kakeibo/receipt";
 import ReceiptScan from "./ReceiptScan";
 
@@ -87,12 +87,12 @@ export default function ExpenseInputTab({ onAddExpense, onAddExpenses, onAddInco
     setError(null);
     let image: string | undefined;
     try {
-      const [readable, small] = await Promise.all([fileToReadableReceipt(file), fileToCompressedDataUrl(file)]);
+      const [readable, small] = await Promise.all([prepareReceiptForReading(file), fileToCompressedDataUrl(file)]);
       image = small;
       const res = await fetch("/api/receipt-read", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image: readable }),
+        body: JSON.stringify(readable),
       });
       const json = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; result?: unknown } | null;
       const result = json?.ok ? sanitizeReadResult(json.result) : null;
