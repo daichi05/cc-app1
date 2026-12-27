@@ -8,6 +8,8 @@
 //    (以前はこのファイルの中に直接書く方式だったが、コードを貼り替えるたびに
 //     「YOUR-DOMAIN」のままに戻ってしまい、全件の送信が失敗していたため、
 //     コードの外のスクリプト プロパティに保存する方式に変えた)
+//    (任意) KAKEIBO_START_DATE : 例 2026-12-27。この日より前に届いたメールは取り込まない。
+//    家計簿にすでに手入力・明細取り込みした期間のメールがあるGmailで使うと、二重登録を防げる
 // 2. エディタで checkKakeiboConnection を1回実行する。初回はGmailへのアクセス許可を
 //    求められるので許可する。実行ログに「接続OK」と出れば準備完了
 // 3. 「トリガー」画面で importPaymentEmails 関数を「時間主導型」「15分おき」などで実行するよう設定する
@@ -112,6 +114,12 @@ function runImport_(days) {
       thread.getMessages().forEach((message) => {
         const id = message.getId();
         if (previouslyHandled[id]) {
+          nextHandled[id] = true;
+          return;
+        }
+
+        if (config.startDate && message.getDate() < config.startDate) {
+          // 取り込み開始日より前のメールは対象外(すでに家計簿に入っている期間)
           nextHandled[id] = true;
           return;
         }
@@ -336,7 +344,15 @@ function getConfig_() {
   if (!secret || secret.indexOf("REPLACE_WITH") !== -1) {
     throw new Error("スクリプト プロパティ KAKEIBO_IMPORT_SECRET が未設定です。Vercelと同じ値を設定してください。");
   }
-  return { url: url.trim(), secret: secret.trim() };
+  const start = (props.getProperty("KAKEIBO_START_DATE") || "").trim();
+  let startDate = null;
+  if (start) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) {
+      throw new Error("スクリプト プロパティ KAKEIBO_START_DATE は 2026-12-27 のような形で入れてください。");
+    }
+    startDate = new Date(start + "T00:00:00+09:00");
+  }
+  return { url: url.trim(), secret: secret.trim(), startDate: startDate };
 }
 
 function getOrCreateLabel_(name) {
