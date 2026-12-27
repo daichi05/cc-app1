@@ -17,6 +17,8 @@ import { isMissingSchemaError } from "@/lib/kakeibo/supabaseData";
 export async function POST(request: NextRequest) {
   const secret = request.headers.get("x-import-secret");
   if (!secret || secret !== process.env.KAKEIBO_IMPORT_SECRET) {
+    // 合言葉の値そのものはログに残さない
+    console.warn("kakeibo-import: unauthorized", { hasSecret: Boolean(secret) });
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
 
@@ -49,6 +51,13 @@ export async function POST(request: NextRequest) {
   // iPhoneのショートカット(ウォレットの「取引」オートメーション)から送られる場合は、
   // 金額が「¥1,234」のような文字列で、日付が無いことがあるので、ここで形をそろえる。
   if (body.source === "wallet") {
+    // 原因調査用に、ショートカットから届いた形だけを残す(金額とお店の名前の有無と型)
+    console.info("kakeibo-import: wallet payload", {
+      amountType: typeof body.amount,
+      amountSample: typeof body.amount === "string" ? body.amount.slice(0, 20) : body.amount,
+      hasMerchant: typeof body.merchant === "string" && body.merchant.length > 0,
+      hasDate: Boolean(body.date),
+    });
     body = normalizeWalletPayload(body);
   }
 
@@ -65,6 +74,7 @@ export async function POST(request: NextRequest) {
   };
 
   if (!date || !amount || !paymentMethod) {
+    console.warn("kakeibo-import: missing fields", { hasDate: Boolean(date), hasAmount: Boolean(amount), paymentMethod });
     return NextResponse.json({ ok: false, error: "missing fields" }, { status: 400 });
   }
   if (!PAYMENT_METHODS.includes(paymentMethod)) {
