@@ -18,6 +18,9 @@
 // - 楽天ペイ(お支払い完了 / Suicaチャージ完了)
 // - 三井住友カード(Oliveデビット / クレジット)
 // - JALカード(三菱UFJニコス発行)のカードご利用のお知らせ
+// - JALカード(三菱UFJニコス)の本人認証(3Dセキュア)ワンタイムパスワードのお知らせ
+//   (ネットでの支払い時に届く。加盟店名と金額だけを読み、パスワードは読まない・送らない。
+//    認証画面が出た支払いだけが対象で、店頭のQUICPayなどは届かない)
 // 請求額のお知らせ・入会案内・キャンペーンなど「支出ではないメール」は、
 // 確認用ラベルを付けずに読み飛ばす。
 
@@ -40,7 +43,7 @@ const LAST_ERROR_PROPERTY = "KAKEIBO_LAST_ERROR";
 
 const SENDERS_QUERY =
   "(from:no-reply@pay.rakuten.co.jp OR from:smbc-debit@smbc-card.com OR from:statement@vpass.ne.jp" +
-  " OR from:cr.mufg.jp OR from:jalcard.co.jp)";
+  " OR from:cr.mufg.jp OR from:jalcard.co.jp OR from:info@mail-jcn.dnp-cdms.jp)";
 
 // 15分おきなどの定期実行用。直近7日分を見る。
 function importPaymentEmails() {
@@ -113,7 +116,7 @@ function runImport_(days) {
           return;
         }
 
-        const parsed = parseMessage_(message.getFrom(), message.getSubject(), message.getPlainBody());
+        const parsed = parseMessage_(message.getFrom(), message.getSubject(), message.getPlainBody(), message.getDate());
 
         if (parsed && parsed.skip) {
           // 支出ではないメール(請求額のお知らせ、入会案内など)は読み飛ばす
@@ -156,7 +159,7 @@ function carryOverHandled_(threads, previouslyHandled, nextHandled) {
 
 // 送信元ごとに解析を振り分ける。
 // 戻り値: 支出データ / { skip: true }(支出ではないので読み飛ばす) / null(解析失敗)
-function parseMessage_(from, subject, body) {
+function parseMessage_(from, subject, body, receivedAt) {
   if (from.indexOf("pay.rakuten.co.jp") !== -1) {
     return parseRakutenPay_(body);
   }
@@ -167,6 +170,11 @@ function parseMessage_(from, subject, body) {
     // 「お支払い金額のお知らせ」などの請求額メールは個別の支出ではない
     if (subject.indexOf("ご利用のお知らせ") === -1) return { skip: true };
     return parseSmbc_(body, "クレジットカード", "credit");
+  }
+  if (from.indexOf("mail-jcn.dnp-cdms.jp") !== -1) {
+    // 三菱UFJニコスの本人認証メールだけを対象にする(同じ送信元を他社が使う場合に備えて件名も確かめる)
+    if (subject.indexOf("本人認証") === -1 || subject.indexOf("My Digital Connect") === -1) return { skip: true };
+    return parseJal3ds_(body, receivedAt);
   }
   if (from.indexOf("cr.mufg.jp") !== -1 || from.indexOf("jalcard.co.jp") !== -1) {
     return parseJalCard_(body);
@@ -284,6 +292,28 @@ function parseJalCard_(body) {
     date: toIsoDate_(dateMatch[1], dateMatch[2], dateMatch[3]),
     category: "その他",
     amount: toAmount_(amountMatch[1]),
+    paymentMethod: "credit",
+    memo: shopMatch && cleanShop_(shopMatch[1]) ? "JALカード: " + cleanShop_(shopMatch[1]) : "JALカード",
+  };
+}
+
+// JALカード(三菱UFJニコス)の本人認証(3Dセキュア)メールを解析する。
+// 本文の例:「加盟店名：JRWEST」「ご利用金額：JPY 850」。利用日は本文にないので、メールの受信日(日本時間)を使う。
+// 金額0円(カード登録時の確認など)は支出ではないので読み飛ばす。
+// 同じ支払いで認証をやり直すと同じ内容のメールが何通か届くが、家計簿API側で
+// 「同じ日・同じ金額・同じメモ」は1件にまとめるので二重には入らない。
+function parseJal3ds_(body, receivedAt) {
+  const text = normalize_(body);
+  const amountMatch = text.match(/ご利用金額\s*:\s*(?:JPY|¥|円)?\s*([\d,]+)/);
+  if (!amountMatch) return null;
+  const amount = toAmount_(amountMatch[1]);
+  if (!amount) return { skip: true };
+  const shopMatch = text.match(/加盟店名\s*:\s*([^\n]+)/);
+  const date = Utilities.formatDate(receivedAt, "Asia/Tokyo", "yyyy-MM-dd");
+  return {
+    date: date,
+    category: "その他",
+    amount: amount,
     paymentMethod: "credit",
     memo: shopMatch && cleanShop_(shopMatch[1]) ? "JALカード: " + cleanShop_(shopMatch[1]) : "JALカード",
   };
