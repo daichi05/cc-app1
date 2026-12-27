@@ -46,6 +46,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, ping: "pong" });
   }
 
+  // iPhoneのショートカット(ウォレットの「取引」オートメーション)から送られる場合は、
+  // 金額が「¥1,234」のような文字列で、日付が無いことがあるので、ここで形をそろえる。
+  if (body.source === "wallet") {
+    body = normalizeWalletPayload(body);
+  }
+
   const { date, category: requestedCategory, amount, paymentMethod, billingDate, memo } = body as {
     date: string;
     category?: string;
@@ -166,4 +172,42 @@ async function loadCategoryRules(
   // ルールの表がまだ無い・読めないときは、組み込みのルールだけで推測する
   if (error || !data) return [];
   return data as CategoryRule[];
+}
+
+/** 全角の数字などを半角にし、「¥1,234」「1,234円」「JP¥1,234」などから金額の数字だけを取り出す */
+function parseAmount(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) && value > 0 ? Math.round(value) : null;
+  if (typeof value !== "string") return null;
+  const digits = value.normalize("NFKC").replace(/[^0-9.]/g, "");
+  const n = Math.round(Number(digits));
+  return digits && Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** 今日の日付(日本時間)を YYYY-MM-DD で返す */
+function todayInTokyo(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
+}
+
+/**
+ * ショートカットから届いた { source:"wallet", card, merchant, amount, date? } を、
+ * メール取り込みと同じ { date, amount, paymentMethod, memo } の形に直す。
+ * card はショートカット側で付けた呼び名(例: 「JALカード」)で、メモの頭に付ける。
+ */
+function normalizeWalletPayload(body: Record<string, unknown>): Record<string, unknown> {
+  const merchant = typeof body.merchant === "string" ? body.merchant.normalize("NFKC").trim() : "";
+  const card = typeof body.card === "string" && body.card.trim() ? body.card.trim() : "Apple Pay";
+  const rawDate = typeof body.date === "string" ? body.date.normalize("NFKC").trim() : "";
+  const dateMatch = rawDate.match(/(\d{4})\D(\d{1,2})\D(\d{1,2})/);
+  const date = dateMatch
+    ? `${dateMatch[1]}-${dateMatch[2].padStart(2, "0")}-${dateMatch[3].padStart(2, "0")}`
+    : todayInTokyo();
+  const paymentMethod =
+    typeof body.paymentMethod === "string" && body.paymentMethod ? body.paymentMethod : "credit";
+  return {
+    date,
+    amount: parseAmount(body.amount),
+    paymentMethod,
+    category: typeof body.category === "string" ? body.category : undefined,
+    memo: merchant ? `${card}: ${merchant}` : card,
+  };
 }
