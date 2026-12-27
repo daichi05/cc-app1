@@ -12,6 +12,7 @@ type ExpenseRow = {
   receipt_image: string | null;
   memo: string | null;
   needs_review?: boolean | null;
+  payment_unconfirmed?: boolean | null;
 };
 
 type IncomeRow = {
@@ -43,6 +44,7 @@ function toExpense(row: ExpenseRow): Expense {
     receiptImage: row.receipt_image ?? undefined,
     memo: row.memo ?? undefined,
     needsReview: row.needs_review === true,
+    paymentUnconfirmed: row.payment_unconfirmed === true,
   };
 }
 
@@ -83,11 +85,19 @@ export function isMissingSchemaError(error: { code?: string; message?: string } 
     error.code === "42P01" || // undefined_table
     error.code === "PGRST204" || // column not found in schema cache
     error.code === "PGRST205" || // table not found in schema cache
-    /needs_review|category_rules/.test(error.message ?? "")
+    /needs_review|category_rules|payment_unconfirmed/.test(error.message ?? "")
   );
 }
 
 export async function fetchExpenses(supabase: SupabaseClient, userId: string): Promise<Expense[]> {
+  const withPaymentCheck = await supabase
+    .from("expenses")
+    .select(EXPENSE_COLUMNS + ", needs_review, payment_unconfirmed")
+    .eq("user_id", userId)
+    .order("date", { ascending: false });
+  if (!withPaymentCheck.error) return (withPaymentCheck.data as unknown as ExpenseRow[]).map(toExpense);
+  if (!isMissingSchemaError(withPaymentCheck.error)) throw withPaymentCheck.error;
+
   const withReview = await supabase
     .from("expenses")
     .select(EXPENSE_COLUMNS + ", needs_review")
@@ -160,7 +170,11 @@ export async function updateExpenseRow(
   // 編集した支出は「確認済み」とみなす
   const { error } = await supabase
     .from("expenses")
-    .update({ ...fields, needs_review: patch.needsReview === true })
+    .update({
+      ...fields,
+      needs_review: patch.needsReview === true,
+      payment_unconfirmed: patch.paymentUnconfirmed === true,
+    })
     .eq("id", id)
     .eq("user_id", userId);
   if (!error) return;

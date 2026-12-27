@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Balance, Category, Expense, Income } from "@/lib/kakeibo/types";
 import ReviewCard from "./ReviewCard";
+import PaymentCheckCard from "./PaymentCheckCard";
 import {
   expensesUpToDate,
   incomesInMonth,
@@ -17,6 +18,8 @@ type Props = {
   expenses: Expense[];
   incomes: Income[];
   onConfirmCategory: (id: string, category: Category, remember: boolean) => void;
+  onConfirmPayment: (id: string) => void;
+  onRejectPayment: (id: string) => void;
 };
 
 function formatYen(amount: number): string {
@@ -66,9 +69,19 @@ function EyeIcon({ open }: { open: boolean }) {
   );
 }
 
-export default function HomeTab({ userId, balance, expenses, incomes, onConfirmCategory }: Props) {
+export default function HomeTab({
+  userId,
+  balance,
+  expenses,
+  incomes,
+  onConfirmCategory,
+  onConfirmPayment,
+  onRejectPayment,
+}: Props) {
   const [hidden, toggleHidden] = useHideBalance(userId);
-  const pending = expenses.filter((e) => e.needsReview);
+  // 支払いの確認が先。払ったと確かめてから、カテゴリの確認待ちに並べる
+  const unpaid = expenses.filter((e) => e.paymentUnconfirmed);
+  const pending = expenses.filter((e) => e.needsReview && !e.paymentUnconfirmed);
   const monthKey = currentMonthKey();
   const today = todayKey();
   const monthIncome = sumAmount(incomesInMonth(incomes, monthKey));
@@ -77,6 +90,8 @@ export default function HomeTab({ userId, balance, expenses, incomes, onConfirmC
   return (
     <div className="space-y-4">
       <p className="text-sm font-semibold text-slate-500">{formatMonthLabelJP(monthKey)}</p>
+
+      <PaymentCheckCard pending={unpaid} onPaid={onConfirmPayment} onNotPaid={onRejectPayment} />
 
       <ReviewCard pending={pending} onConfirm={onConfirmCategory} />
 

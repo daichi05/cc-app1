@@ -52,6 +52,9 @@ export async function POST(request: NextRequest) {
     body = normalizeWalletPayload(body);
   }
 
+  // 本人認証メールのように、支払いが終わったかがまだ分からない支出は「支払い確認待ち」にする
+  const paymentUnconfirmed = body.unconfirmed === true;
+
   const { date, category: requestedCategory, amount, paymentMethod, billingDate, memo } = body as {
     date: string;
     category?: string;
@@ -113,7 +116,13 @@ export async function POST(request: NextRequest) {
     billing_date: billingDate ?? null,
     memo: memo ?? null,
   };
-  let { error: insertError } = await supabase.from("expenses").insert({ ...row, needs_review: needsReview });
+  let { error: insertError } = await supabase
+    .from("expenses")
+    .insert({ ...row, needs_review: needsReview, payment_unconfirmed: paymentUnconfirmed });
+  if (insertError && isMissingSchemaError(insertError)) {
+    // 支払い確認待ちの列をまだ足していないとき
+    ({ error: insertError } = await supabase.from("expenses").insert({ ...row, needs_review: needsReview }));
+  }
   if (insertError && isMissingSchemaError(insertError)) {
     // 追加のSQL(needs_review列)をまだ実行していないときは、以前と同じ形で入れる
     ({ error: insertError } = await supabase.from("expenses").insert(row));
@@ -161,7 +170,7 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ ok: true, category, needsReview });
+  return NextResponse.json({ ok: true, category, needsReview, paymentUnconfirmed });
 }
 
 async function loadCategoryRules(

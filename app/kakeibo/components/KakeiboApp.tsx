@@ -187,6 +187,16 @@ export default function KakeiboApp() {
     ]);
   };
 
+  // 本人認証メールから入った支出を「払った」と確かめる。金額は変わらないので残高は触らない。
+  const confirmPayment = (id: string) => {
+    if (!userId) return;
+    const target = expenses.find((e) => e.id === id);
+    if (!target) return;
+    setExpenses((prev) => prev.map((e) => (e.id === id ? { ...e, paymentUnconfirmed: false } : e)));
+    const { id: expenseId, ...rest } = target;
+    void updateExpenseRow(supabase, userId, expenseId, { ...rest, paymentUnconfirmed: false });
+  };
+
   const deleteExpense = (id: string) => {
     if (!userId) return;
     const old = expenses.find((e) => e.id === id);
@@ -248,7 +258,10 @@ export default function KakeiboApp() {
 
       <main className="flex-1 overflow-y-auto px-4 pb-24 pt-4">
         {tab === "home" && (
-          <HomeTab userId={userId} balance={balance} incomes={incomes} expenses={expenses} onConfirmCategory={confirmCategory} />
+          <HomeTab userId={userId} balance={balance} incomes={incomes} expenses={expenses} onConfirmCategory={confirmCategory}
+            onConfirmPayment={confirmPayment}
+            onRejectPayment={deleteExpense}
+          />
         )}
         {tab === "balance" && (
           <BalanceTab

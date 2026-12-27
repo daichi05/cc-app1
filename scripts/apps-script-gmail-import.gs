@@ -324,6 +324,8 @@ function parseJal3ds_(body, receivedAt) {
     amount: amount,
     paymentMethod: "credit",
     memo: shopMatch && cleanShop_(shopMatch[1]) ? "JALカード: " + cleanShop_(shopMatch[1]) : "JALカード",
+    // 認証画面を出しただけで払わなかった場合もメールは届くので、家計簿で「払った/払っていない」を確かめる
+    unconfirmed: true,
   };
 }
 

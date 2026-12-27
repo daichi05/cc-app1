@@ -24,6 +24,7 @@ export interface Expense {
   receiptImage?: string; // base64 data URL
   memo?: string;
   needsReview?: boolean; // 自動で入った支出のうち、カテゴリを確認してほしいもの
+  paymentUnconfirmed?: boolean; // 本人認証メールから入った支出など、支払いが終わったかを確かめてほしいもの
 }
 
 export interface Balance {
